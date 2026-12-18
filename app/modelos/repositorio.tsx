@@ -4,7 +4,7 @@ import { useT } from "../i18n";
 import { Markdown } from "../markdown";
 import { Titulo, Vazio } from "../components/titulo";
 
-const tamanho = (b: number) => (b > 1_000_000 ? `${(b / 1_000_000).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1000))} KB`);
+export const tamanho = (b: number) => (b > 1_000_000 ? `${(b / 1_000_000).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1000))} KB`);
 const extensao = (nome: string) => (nome.match(/\.([a-z0-9]{2,5})$/i)?.[1] ?? "").toUpperCase();
 const sem = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 

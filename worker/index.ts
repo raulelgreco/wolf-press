@@ -1,4 +1,5 @@
 import { disposicao, MAX_ARQUIVO_BYTES, tipoDoArquivo } from "./arquivo";
+import { conferirRespostas, FormularioInput, type CampoForm } from "./formulario";
 import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { z } from "zod";
@@ -258,12 +259,25 @@ app.get("/media/:id", async (c) => {
   const meta = await c.env.DB.prepare("SELECT mime, bytes, name FROM media WHERE id = ?")
     .bind(id)
     .first<{ mime: string; bytes: number; name: string | null }>();
-  const obj = meta ? await c.env.MEDIA.get(id) : null;
-  if (!meta || !obj) return fail(c, 404, "Imagem não encontrada");
+  if (!meta) return fail(c, 404, "Imagem não encontrada");
+  // Um intervalo só ("bytes=a-b", "a-" ou "-n"): o Safari exige isso para tocar áudio e vídeo, e todos usam para avançar.
+  const m = /^bytes=(\d*)-(\d*)$/.exec(c.req.header("range") ?? "");
+  let [inicio, fim, parcial] = [0, meta.bytes - 1, false];
+  if (m && (m[1] || m[2])) {
+    if (m[1]) [inicio, fim] = [Number(m[1]), m[2] ? Math.min(Number(m[2]), meta.bytes - 1) : meta.bytes - 1];
+    else inicio = Math.max(0, meta.bytes - Number(m[2]));
+    if (inicio > fim || inicio >= meta.bytes) return new Response(null, { status: 416, headers: { "content-range": `bytes */${meta.bytes}` } });
+    parcial = true;
+  }
+  const obj = await c.env.MEDIA.get(id, parcial ? { range: { offset: inicio, length: fim - inicio + 1 } } : undefined);
+  if (!obj) return fail(c, 404, "Imagem não encontrada");
   return new Response(obj.body, {
+    status: parcial ? 206 : 200,
     headers: {
       "content-type": meta.mime, // tipo conferido pelos bytes no envio
-      "content-length": String(meta.bytes),
+      "content-length": String(fim - inicio + 1),
+      "accept-ranges": "bytes",
+      ...(parcial ? { "content-range": `bytes ${inicio}-${fim}/${meta.bytes}` } : {}),
       "cache-control": "public, max-age=31536000, immutable",
       "x-content-type-options": "nosniff",
       "content-security-policy": "default-src 'none'",
@@ -282,29 +296,53 @@ app.post("/contact", async (c) => {
   await c.env.DB.prepare("INSERT INTO messages (id, name, email, subject, body, created_at) VALUES (?, ?, ?, ?, ?, ?)")
     .bind(crypto.randomUUID(), data.name, data.email, data.subject, data.body, now())
     .run();
-  // Aviso por e-mail depois da resposta; se falhar, a mensagem já está salva no painel.
+  await avisarPorEmail(
+    c,
+    `[${NOME_ASSUNTO[data.subject]}] ${data.name} pelo site`,
+    `Assunto: ${NOME_ASSUNTO[data.subject]}\nNome: ${data.name}\nE-mail: ${data.email}\n\n${data.body}\n\n— Enviado pelo formulário de ${c.env.SITE_URL}/contato`,
+    data.email,
+  );
+  return c.json({ ok: true }, 201);
+});
+
+/** Aviso por e-mail depois da resposta (só com senha SMTP); se falhar, a mensagem já está salva no painel. */
+async function avisarPorEmail(c: Ctx, assunto: string, texto: string, responderPara: string) {
   const env = c.env;
   const smtp = dadosSmtp(env, (await lerConfig(env.DB)).email);
-  if (smtp.pass)
-    c.executionCtx.waitUntil(
-      enviarSmtp({
-        host: smtp.host,
-        porta: 465,
-        usuario: smtp.user,
-        senha: smtp.pass,
-        de: smtp.user,
-        para: smtp.para,
-        dominio: new URL(env.SITE_URL).hostname,
-        mensagem: montarMensagem({
-          de: smtp.user,
-          para: smtp.para,
-          responderPara: data.email,
-          assunto: `[${NOME_ASSUNTO[data.subject]}] ${data.name} pelo site`,
-          texto: `Assunto: ${NOME_ASSUNTO[data.subject]}\nNome: ${data.name}\nE-mail: ${data.email}\n\n${data.body}\n\n— Enviado pelo formulário de ${env.SITE_URL}/contato`,
-          dominio: new URL(env.SITE_URL).hostname,
-        }),
-      }).catch((e) => console.error("e-mail do contato", e)),
-    );
+  if (!smtp.pass) return;
+  const dominio = new URL(env.SITE_URL).hostname;
+  c.executionCtx.waitUntil(
+    enviarSmtp({
+      host: smtp.host,
+      porta: 465,
+      usuario: smtp.user,
+      senha: smtp.pass,
+      de: smtp.user,
+      para: smtp.para,
+      dominio,
+      mensagem: montarMensagem({ de: smtp.user, para: smtp.para, responderPara, assunto, texto, dominio }),
+    }).catch((e) => console.error("e-mail do site", e)),
+  );
+}
+
+// Formulário próprio (tipo "formulario"): os campos são os itens publicados da página; a resposta vira mensagem.
+app.post("/formularios/:slug", async (c) => {
+  const data = await body(c, FormularioInput);
+  if (data instanceof Response) return data;
+  const db = c.env.DB;
+  const pg = await db.prepare("SELECT id, title FROM paginas WHERE slug = ? AND tipo = 'formulario' AND published = 1").bind(c.req.param("slug")).first<{ id: string; title: string }>();
+  if (!pg) return fail(c, 404, "Formulário não encontrado");
+  const { results: campos } = await db.prepare(`SELECT id, title, tipo, body, extra FROM items WHERE pagina_id = ? AND published = 1 ${ORDEM_ITENS}`).bind(pg.id).all<CampoForm>();
+  const r = conferirRespostas(campos, data.campos);
+  // Recusa antes de contar: quem erra um campo pode corrigir sem perder a vez (nada é gravado num envio recusado).
+  if (!r.ok) return fail(c, 400, "Confira os campos", r.erros);
+  if (await limited(c, "formulario", 5, 60 * 60_000)) return fail(c, 429, "Muitos envios seguidos. Tente mais tarde.");
+  if (data.website) return c.json({ ok: true }); // robô: finge que deu certo
+  const texto = `${pg.title}\n\n${r.linhas.map(([k, v]) => `${k}: ${v}`).join("\n")}`;
+  await db.prepare("INSERT INTO messages (id, name, email, subject, body, created_at) VALUES (?, ?, ?, 'formulario', ?, ?)")
+    .bind(crypto.randomUUID(), r.nome || pg.title, r.email, texto, now())
+    .run();
+  await avisarPorEmail(c, `[${pg.title}] resposta pelo site`, `${texto}\n\n— Enviado pelo formulário de ${c.env.SITE_URL}/${c.req.param("slug")}`, r.email);
   return c.json({ ok: true }, 201);
 });
 

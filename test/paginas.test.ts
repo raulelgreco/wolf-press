@@ -182,3 +182,94 @@ describe("leva 2: campo destaque", () => {
     expect((await api(`/admin/paginas/${id}/itens`, { method: "POST", headers: { cookie }, body: JSON.stringify({ title: "X", extra: { destaque: "sim" } }) })).status).toBe(400);
   });
 });
+
+describe("leva 3: vídeo e formulário", () => {
+  it("vídeo só aceita link do YouTube ou Vimeo", async () => {
+    const cookie = await login();
+    const { id } = (await (await api("/admin/paginas", { method: "POST", headers: { cookie }, body: JSON.stringify({ slug: "videos-l3", tipo: "videos", modelo: "grade", title: "Vídeos" }) })).json()) as { id: string };
+    expect((await api(`/admin/paginas/${id}/itens`, { method: "POST", headers: { cookie }, body: JSON.stringify({ title: "Bom", extra: { video: "https://youtu.be/dQw4w9WgXcQ" } }) })).status).toBe(201);
+    expect((await api(`/admin/paginas/${id}/itens`, { method: "POST", headers: { cookie }, body: JSON.stringify({ title: "Ruim", extra: { video: "https://mal.com/v.mp4" } }) })).status).toBe(400);
+  });
+  it("campo de formulário tem subtipo e obrigatório", async () => {
+    const cookie = await login();
+    const { id } = (await (await api("/admin/paginas", { method: "POST", headers: { cookie }, body: JSON.stringify({ slug: "form-l3a", tipo: "formulario", modelo: "simples", title: "Inscrição" }) })).json()) as { id: string };
+    expect((await api(`/admin/paginas/${id}/itens`, { method: "POST", headers: { cookie }, body: JSON.stringify({ title: "E-mail", tipo: "email", extra: { obrigatorio: true } }) })).status).toBe(201);
+    expect((await api(`/admin/paginas/${id}/itens`, { method: "POST", headers: { cookie }, body: JSON.stringify({ title: "X", tipo: "email", extra: { obrigatorio: "sim" } }) })).status).toBe(400);
+  });
+});
+
+describe("formulário próprio", () => {
+  const enviar = (slug: string, campos: Record<string, string>, ip = "7.7.7.7", extra: Record<string, unknown> = {}) =>
+    SELF.fetch(`https://site.test/api/formularios/${slug}`, { method: "POST", headers: { "content-type": "application/json", origin: "https://site.test", "cf-connecting-ip": ip }, body: JSON.stringify({ campos, ...extra }) });
+  async function montar(slug: string, published = true) {
+    const cookie = await login();
+    const { id } = (await (await api("/admin/paginas", { method: "POST", headers: { cookie }, body: JSON.stringify({ slug, tipo: "formulario", modelo: "simples", title: "Inscrição", published }) })).json()) as { id: string };
+    const campo = async (d: Record<string, unknown>) => ((await (await api(`/admin/paginas/${id}/itens`, { method: "POST", headers: { cookie }, body: JSON.stringify({ published: true, ...d }) })).json()) as { id: string }).id;
+    const nome = await campo({ title: "Nome", tipo: "texto", sort: 4, extra: { obrigatorio: true } });
+    const email = await campo({ title: "E-mail", tipo: "email", sort: 3, extra: { obrigatorio: true } });
+    const turma = await campo({ title: "Turma", tipo: "opcoes", sort: 2, body: "A\nB" });
+    const msg = await campo({ title: "Mensagem", tipo: "paragrafo", sort: 1 });
+    return { cookie, nome, email, turma, msg };
+  }
+  const mensagens = async (cookie: string) => (await (await api("/admin/messages", { headers: { cookie } })).json()) as { name: string; email: string; subject: string; body: string }[];
+
+  it("envio válido vira mensagem com as respostas; campo desconhecido é ignorado", async () => {
+    const f = await montar("form-ok");
+    const r = await enviar("form-ok", { [f.nome]: "Ana Lima", [f.email]: "ana@exemplo.com", [f.turma]: "B", [f.msg]: "Olá", outro: "x" });
+    expect(r.status).toBe(201);
+    const m = (await mensagens(f.cookie)).find((x) => x.name === "Ana Lima")!;
+    expect(m).toMatchObject({ email: "ana@exemplo.com", subject: "formulario" });
+    expect(m.body).toBe("Inscrição\n\nNome: Ana Lima\nE-mail: ana@exemplo.com\nTurma: B\nMensagem: Olá");
+  });
+
+  it("recusa obrigatório vazio, e-mail inválido, opção fora da lista e texto gigante, sem gravar", async () => {
+    const f = await montar("form-ruim");
+    const antes = (await mensagens(f.cookie)).length;
+    const ok = { [f.nome]: "Bia", [f.email]: "bia@exemplo.com" };
+    for (const ruim of [{ ...ok, [f.nome]: "  " }, { ...ok, [f.email]: "bia@" }, { ...ok, [f.turma]: "C" }, { ...ok, [f.msg]: "x".repeat(5001) }, { ...ok, [f.nome]: "y".repeat(201) }])
+      expect((await enviar("form-ruim", ruim, "8.8.8.1")).status).toBe(400);
+    expect((await mensagens(f.cookie)).length).toBe(antes);
+  });
+
+  it("erro de cada campo vem com um código que o site traduz", async () => {
+    const f = await montar("form-codigos");
+    const r = await enviar("form-codigos", { [f.nome]: "", [f.email]: "x@", [f.turma]: "Z" }, "5.5.5.5");
+    expect(((await r.json()) as { campos: Record<string, string> }).campos).toEqual({ [f.nome]: "obrigatorio", [f.email]: "email", [f.turma]: "opcao" });
+  });
+
+  it("envios recusados não gastam o limite da hora", async () => {
+    const f = await montar("form-erros");
+    for (let i = 0; i < 6; i++) expect((await enviar("form-erros", { [f.nome]: "Ana", [f.email]: "errado" }, "6.6.6.6")).status).toBe(400);
+    expect((await enviar("form-erros", { [f.nome]: "Ana", [f.email]: "ana@b.co" }, "6.6.6.6")).status).toBe(201);
+  });
+
+  it("página em rascunho dá 404; robô finge sucesso; 6º envio na hora dá 429", async () => {
+    const r = await montar("form-rascunho", false);
+    expect((await enviar("form-rascunho", { [r.nome]: "Ana", [r.email]: "a@b.co" })).status).toBe(404);
+    const f = await montar("form-limite");
+    const antes = (await mensagens(f.cookie)).length;
+    expect((await enviar("form-limite", { [f.nome]: "Robô", [f.email]: "r@b.co" }, "9.9.9.9", { website: "spam" })).status).toBe(200);
+    expect((await mensagens(f.cookie)).length).toBe(antes);
+    for (let i = 0; i < 4; i++) expect((await enviar("form-limite", { [f.nome]: `P${i}`, [f.email]: "p@b.co" }, "9.9.9.9")).status).toBe(201);
+    expect((await enviar("form-limite", { [f.nome]: "P5", [f.email]: "p@b.co" }, "9.9.9.9")).status).toBe(429);
+  });
+});
+
+describe("mídia em pedaços (áudio e vídeo)", () => {
+  it("responde a um pedido de intervalo com 206 e Content-Range", async () => {
+    const cookie = await login();
+    const corpo = new Uint8Array([0x49, 0x44, 0x33, 3, 0, 0, 0, 0, 0, 0, ...Array.from({ length: 200 }, (_, i) => [0xff, 0xfb, 0x90, i % 256]).flat()]);
+    const up = await SELF.fetch("https://site.test/api/admin/media", { method: "POST", headers: { cookie, origin: "https://site.test", "cf-connecting-ip": "3.3.3.4", "x-nome": "ep.mp3" }, body: corpo });
+    expect(up.status).toBe(201);
+    const { id } = (await up.json()) as { id: string };
+    const r = await SELF.fetch(`https://site.test/api/media/${id}`, { headers: { range: "bytes=10-19" } });
+    expect(r.status).toBe(206);
+    expect(r.headers.get("content-range")).toBe(`bytes 10-19/${corpo.length}`);
+    expect(r.headers.get("accept-ranges")).toBe("bytes");
+    expect(new Uint8Array(await r.arrayBuffer())).toEqual(corpo.slice(10, 20));
+    const inteiro = await SELF.fetch(`https://site.test/api/media/${id}`);
+    expect(inteiro.status).toBe(200);
+    expect(inteiro.headers.get("accept-ranges")).toBe("bytes");
+    await inteiro.arrayBuffer();
+  });
+});

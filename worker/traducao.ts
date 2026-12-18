@@ -44,6 +44,17 @@ export const CAMPOS_TIPO: Record<string, string[]> = {
   linhadotempo: ["title", "body"],
   institucional: ["title", "subtitle", "body"],
   clientes: ["title"],
+  // Leva 3. Opções do formulário não: o servidor confere a resposta contra o texto do painel.
+  videos: ["title", "subtitle", "body"],
+  podcast: ["title", "subtitle", "body"],
+  links: ["title", "subtitle"],
+  vagas: ["title", "subtitle", "place", "body"],
+  cardapio: ["title", "subtitle"],
+  glossario: ["title", "body"],
+  documentos: ["title", "subtitle"],
+  unidades: ["title", "body"],
+  apresentacao: ["title", "subtitle", "body"],
+  formulario: ["title"],
 };
 const CAMPOS_PAGINA: Record<string, string[]> = {
   site: ["tagline", "intro"],
