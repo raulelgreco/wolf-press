@@ -1,0 +1,42 @@
+// Um único Worker entrega o site (arquivos de build/client) e a API (/api/*).
+// Antes de publicar: crie o banco D1 e o espaço R2 e ponha o database_id abaixo.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "wolf-press",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": { "enabled": true },
+  // A cada 10 minutos traduz o que ficou pendente.
+  "triggers": { "crons": ["*/10 * * * *"] },
+  // Domínio próprio: acrescente "routes" com { "pattern": "seudominio.com.br", "custom_domain": true }.
+  "assets": {
+    "directory": "./build/client",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    // O Worker monta o <head> de cada página (SEO) e garante 404 de verdade para arquivo do build que não existe.
+    "run_worker_first": ["/*", "!/favicon.svg"],
+  },
+  "vars": {
+    // E-mail do login do painel. A senha fica no segredo ADMIN_PASSWORD_HASH (pnpm senha).
+    "ADMIN_EMAIL": "admin@exemplo.com.br",
+    // Origens extras aceitas em gravações (o próprio domínio do site já é aceito). Para testes locais, fica no .dev.vars.
+    "ALLOWED_ORIGINS": "",
+    // Endereço oficial: usado no link canônico, no sitemap e nas prévias de compartilhamento.
+    "SITE_URL": "https://exemplo.com.br",
+    // Aviso de contato por e-mail (TLS na porta 465). A senha fica no segredo SMTP_PASS.
+    "SMTP_HOST": "",
+    "SMTP_USER": "",
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "wolf-press",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      // Cópia local (pnpm dev:api) continua usando o banco de teste deste computador.
+      "preview_database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations",
+    },
+  ],
+  "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "wolf-press-media" }],
+}

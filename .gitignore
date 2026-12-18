@@ -1,0 +1,24 @@
+node_modules
+build
+.react-router
+.wrangler
+.dev.vars
+worker-configuration.d.ts
+.DS_Store
+# capturas de tela de painéis (têm dados da conta) e material de referência
+PRINTS/
+prints/
+download.pdf
+alterações/
+raul-foto.png
+Colado *.png
+Sobre_mim_*.docx
+atuação.docx
+logo-convergencia.png
+*.jpeg
+*.jpg
+Purple Day em Maringá.png
+raul-purpleday.png
+Purple_Day_Maringa.docx
+*.docx
+purpleday-capa.png

@@ -1,0 +1,881 @@
+import { Hono, type Context, type MiddlewareHandler } from "hono";
+import { deleteCookie, getCookie, setCookie } from "hono/cookie";
+import { z } from "zod";
+import { b64url } from "./b64";
+import { detectImage, MAX_IMAGE_BYTES } from "./image";
+import { DUMMY_HASH, verifyPassword } from "./password";
+import { seal, importKek } from "./aead";
+import { PROVIDERS, testConnection, type AiProvider } from "./ai";
+import { aplicar, invalidar, pendentes, rodarPendentes, traduzirTudo, type Kind as TKind } from "./traducao";
+import { resumirETraduzir, resumosPendentes } from "./resumo";
+import { enviarSmtp, montarMensagem } from "./email";
+import { paginaComSeo, robots, sitemap } from "./seo";
+import { ESQUEMAS, lerConfig, type ChaveConfig, dadosSmtp } from "./config";
+import { isbot } from "isbot";
+import { aparelhoDe, caminhoValido, curtidasPublicas, diaBrasil, origemDe } from "./estatisticas";
+import { ContactInput, NOME_ASSUNTO, ItemInput, KINDS, LoginInput, PageInput, PostInput, type Kind, type PageKey, AuthorInput } from "./schemas";
+
+type AppEnv = { Bindings: Env };
+type Ctx = Context<AppEnv>;
+
+const SESSION = "__Host-rs_session";
+const DAY = 86_400_000;
+const now = () => new Date().toISOString();
+const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
+const ip = (c: Ctx) => c.req.header("cf-connecting-ip") ?? "local";
+const fail = (c: Ctx, status: 400 | 401 | 403 | 404 | 409 | 413 | 415 | 429, erro: string, campos?: unknown) =>
+  c.json({ erro, ...(campos ? { campos } : {}) }, status);
+
+async function sha256(value: string) {
+  const d = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value)));
+  return [...d].map((x) => x.toString(16).padStart(2, "0")).join("");
+}
+const newToken = () => b64url(crypto.getRandomValues(new Uint8Array(32)));
+
+/** Corpo JSON validado; inválido → 400 com o primeiro erro de cada campo. */
+async function body<S extends z.ZodType>(c: Ctx, schema: S): Promise<z.infer<S> | Response> {
+  const raw = await c.req.json().catch(() => undefined);
+  const r = schema.safeParse(raw);
+  if (r.success) return r.data;
+  const campos: Record<string, string> = {};
+  for (const i of r.error.issues) campos[i.path.join(".") || "_"] ??= i.message;
+  return fail(c, 400, "Confira os campos destacados", campos);
+}
+
+/**
+ * Até `max` ocorrências por IP na janela. Registra a atual ANTES de contar (na mesma transação): assim pedidos
+ * simultâneos se enxergam e não passam todos juntos pelo limite.
+ */
+async function limited(c: Ctx, kind: string, max: number, windowMs: number) {
+  const db = c.env.DB;
+  const [, conta] = await db.batch([
+    db.prepare("INSERT INTO hits (kind, ip, at) VALUES (?, ?, ?)").bind(kind, ip(c), now()),
+    db.prepare("SELECT COUNT(*) AS n FROM hits WHERE kind = ? AND ip = ? AND at > ?").bind(kind, ip(c), ago(windowMs)),
+  ]);
+  return ((conta?.results[0] as { n: number } | undefined)?.n ?? 0) > max;
+}
+
+// ---------- linhas do banco → JSON público ----------
+type PostRow = {
+  id: string;
+  slug: string;
+  title: string;
+  excerpt: string;
+  body: string;
+  cover: string | null;
+  published: number;
+  published_at: string | null;
+  updated_at: string;
+  tema: string | null;
+  subtema: string | null;
+  resumo_ia: string | null;
+  seo?: string;
+  curtidas?: number;
+  author_id?: string | null;
+  autor_id?: string;
+  autor_nome?: string;
+  autor_foto?: string | null;
+};
+// Autor da matéria: o escolhido ou, se não há (ou foi excluído), o padrão.
+const AUTOR_COLS = "a.id AS autor_id, a.name AS autor_nome, a.photo AS autor_foto";
+const AUTOR_JOIN = `LEFT JOIN authors a ON a.id = COALESCE((SELECT id FROM authors WHERE id = posts.author_id), (SELECT id FROM authors WHERE is_default = 1))`;
+const lerSeo = (v: unknown) => (typeof v === "string" ? (JSON.parse(v) as Record<string, unknown>) : null);
+const post = (r: PostRow) => ({
+  id: r.id,
+  slug: r.slug,
+  title: r.title,
+  excerpt: r.excerpt,
+  body: r.body,
+  cover: r.cover,
+  published: r.published === 1,
+  publishedAt: r.published_at,
+  updatedAt: r.updated_at,
+  tema: r.tema,
+  subtema: r.subtema,
+  resumoIa: r.resumo_ia,
+  seo: lerSeo(r.seo),
+  curtidas: curtidasPublicas(r.curtidas ?? 0),
+  authorId: r.author_id ?? null,
+  autor: r.autor_id ? { id: r.autor_id, nome: r.autor_nome ?? "", foto: r.autor_foto ?? null } : null,
+});
+type ItemRow = Omit<z.infer<typeof ItemInput>, "published" | "seo"> & { id: string; kind: Kind; published: number; seo: string };
+const item = (r: ItemRow) => ({ ...r, published: r.published === 1, seo: lerSeo(r.seo) });
+
+async function page(db: D1Database, key: PageKey) {
+  const r = await db.prepare("SELECT data FROM pages WHERE key = ?").bind(key).first<{ data: string }>();
+  return r ? (JSON.parse(r.data) as unknown) : null;
+}
+
+export const app = new Hono<AppEnv>().basePath("/api");
+
+app.use(async (c, next) => {
+  await next();
+  c.header("x-content-type-options", "nosniff");
+  if (!c.res.headers.has("cache-control")) c.header("cache-control", "no-store");
+});
+
+// Corpo grande demais só serve para gastar o servidor: 1 MB para dados, 5 MB para imagem (conferido no envio).
+app.use(async (c, next) => {
+  if (["GET", "HEAD", "OPTIONS"].includes(c.req.method) || c.req.path === "/api/admin/media") return next();
+  const tam = c.req.header("content-length");
+  // Envio "em pedaços" (sem tamanho declarado) não passa: navegadores sempre declaram.
+  if (c.req.raw.body && tam === undefined) return fail(c, 413, "Envio sem tamanho declarado");
+  const n = Number(tam ?? "0");
+  if (!Number.isFinite(n) || n > 1_000_000) return fail(c, 413, "Envio grande demais");
+  return next();
+});
+
+// CSRF: toda gravação precisa vir do próprio site (ou de uma origem listada). O cookie Lax é a segunda camada.
+app.use(async (c, next) => {
+  if (["GET", "HEAD", "OPTIONS"].includes(c.req.method)) return next();
+  const origin = c.req.header("origin");
+  const allowed = new Set([new URL(c.req.url).origin, ...c.env.ALLOWED_ORIGINS.split(",").map((s) => s.trim())]);
+  if (!origin || !allowed.has(origin)) return fail(c, 403, "Origem não permitida");
+  return next();
+});
+
+// ---------- público ----------
+// Idioma pelo país que a Cloudflare viu na visita (o IP não é guardado nem enviado a ninguém).
+const PAISES: Record<string, string> = {
+  pt: "BR PT AO MZ CV GW ST TL",
+  es: "ES MX AR CO CL PE VE EC GT CU BO DO HN PY SV NI CR PA UY GQ PR",
+  it: "IT SM VA",
+};
+const LANG_DO_PAIS = new Map(Object.entries(PAISES).flatMap(([l, cs]) => cs.split(" ").map((c) => [c, l] as const)));
+export const langDoPais = (pais: string | undefined) =>
+  pais && /^[A-Z]{2}$/.test(pais) && pais !== "XX" && pais !== "T1" ? (LANG_DO_PAIS.get(pais) ?? "en") : null;
+
+app.get("/geo", (c) => {
+  const pais = (c.req.raw as Request & { cf?: { country?: string } }).cf?.country;
+  c.header("cache-control", "private, no-store");
+  return c.json({ lang: langDoPais(pais) });
+});
+
+app.get("/site", async (c) => {
+  const keys = ["site", "sobre", "contato", "privacidade", "atuacao"] as const;
+  const paginas = await Promise.all(keys.map(async (k) => ({ k, ...((await page(c.env.DB, k)) as object) })));
+  const [[site, sobre, contato, privacidade, atuacao], cfg] = await Promise.all([
+    aplicar(c.env.DB, "page", c.req.query("lang"), paginas, (p) => p.k),
+    lerConfig(c.env.DB),
+  ]);
+  // O e-mail (servidor e destino dos avisos) nunca vai ao público.
+  const { email: _, ...config } = cfg;
+  return c.json({ site, sobre, contato, privacidade, atuacao, config });
+});
+
+app.get("/posts", async (c) => {
+  const limit = Math.min(Math.max(Number(c.req.query("limit")) || 20, 1), 50);
+  const offset = Math.max(Number(c.req.query("offset")) || 0, 0);
+  // Busca simples no título e no resumo (o % e o _ digitados valem como texto).
+  const q = (c.req.query("q") ?? "").trim().slice(0, 80);
+  const like = `%${q.replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
+  const { results } = await c.env.DB.prepare(
+    `SELECT id, slug, title, excerpt, '' AS body, cover, published, published_at, updated_at, tema, subtema, resumo_ia FROM posts
+     WHERE published = 1 AND published_at <= ? ${q ? "AND (title LIKE ?4 ESCAPE '\\' OR excerpt LIKE ?4 ESCAPE '\\')" : ""}
+     ORDER BY published_at DESC LIMIT ?2 OFFSET ?3`,
+  )
+    .bind(now(), limit + 1, offset, ...(q ? [like] : []))
+    .all<PostRow>();
+  const lista = await aplicar(c.env.DB, "post", c.req.query("lang"), results.slice(0, limit), (r) => r.id);
+  return c.json({ posts: lista.map(post), more: results.length > limit });
+});
+
+app.get("/posts-mais-lidas", async (c) => {
+  const { results } = await c.env.DB.prepare(
+    "SELECT id, slug, title, excerpt, '' AS body, cover, published, published_at, updated_at, tema, subtema, resumo_ia FROM posts WHERE published = 1 AND published_at <= ? AND views > 0 ORDER BY views DESC, published_at DESC LIMIT 5",
+  )
+    .bind(now())
+    .all<PostRow>();
+  return c.json((await aplicar(c.env.DB, "post", c.req.query("lang"), results, (r) => r.id)).map(post));
+});
+
+app.get("/posts/:slug", async (c) => {
+  const r = await c.env.DB.prepare(`SELECT posts.*, ${AUTOR_COLS} FROM posts ${AUTOR_JOIN} WHERE slug = ? AND published = 1 AND published_at <= ?`)
+    .bind(c.req.param("slug"), now())
+    .first<PostRow>();
+  if (!r) return fail(c, 404, "Matéria não encontrada");
+  // shortcut: conta toda abertura (sem filtrar robôs/repetições); bom o bastante para ordenar "Mais lidas".
+  c.executionCtx.waitUntil(c.env.DB.prepare("UPDATE posts SET views = views + 1 WHERE id = ?").bind(r.id).run());
+  const [t] = await aplicar(c.env.DB, "post", c.req.query("lang"), [r], (x) => x.id);
+  return c.json(post(t ?? r));
+});
+
+// Curtir e compartilhar: um de cada por matéria, por endereço, por dia (o navegador também lembra que já curtiu).
+for (const [acao, coluna] of [["curtir", "curtidas"], ["compartilhar", "compartilhamentos"]] as const)
+  app.post(`/posts/:slug/${acao}`, async (c) => {
+    const r = await c.env.DB.prepare("SELECT id FROM posts WHERE slug = ? AND published = 1 AND published_at <= ?")
+      .bind(c.req.param("slug"), now())
+      .first<{ id: string }>();
+    if (!r) return fail(c, 404, "Matéria não encontrada");
+    if (isbot(c.req.header("user-agent") ?? "")) return c.json({ ok: false });
+    if (await limited(c, `${acao}:${r.id}`, 1, DAY)) return fail(c, 429, "Você já fez isso hoje");
+    const n = await c.env.DB.prepare(`UPDATE posts SET ${coluna} = ${coluna} + 1 WHERE id = ? RETURNING ${coluna} AS n`)
+      .bind(r.id)
+      .first<{ n: number }>();
+    return c.json(acao === "curtir" ? { curtidas: curtidasPublicas(n?.n ?? 0) } : { ok: true });
+  });
+
+// Uma página vista. `nova` = primeira página da visita (vem com a origem). Robôs e o painel não contam.
+app.post("/visita", async (c) => {
+  const d = (await c.req.json().catch(() => null)) as { caminho?: unknown; ref?: unknown; nova?: unknown } | null;
+  const caminho = caminhoValido(d?.caminho);
+  const ua = c.req.header("user-agent") ?? "";
+  if (!caminho || !ua || isbot(ua)) return c.body(null, 204);
+  if (await limited(c, "visita", 300, 600_000)) return c.body(null, 204);
+  const nova = d?.nova === true;
+  const pais = (c.req.raw as Request & { cf?: { country?: string } }).cf?.country ?? "";
+  await c.env.DB.prepare(
+    `INSERT INTO visitas (dia, caminho, origem, pais, aparelho, paginas, entradas) VALUES (?, ?, ?, ?, ?, 1, ?)
+     ON CONFLICT DO UPDATE SET paginas = paginas + 1, entradas = entradas + excluded.entradas`,
+  )
+    .bind(diaBrasil(), caminho, nova ? origemDe(typeof d?.ref === "string" ? d.ref : undefined, new URL(c.req.url).hostname) : "", /^[A-Z]{2}$/.test(pais) ? pais : "??", aparelhoDe(ua), nova ? 1 : 0)
+    .run();
+  return c.body(null, 204);
+});
+
+app.get("/items/:kind", async (c) => {
+  const kind = c.req.param("kind") as Kind;
+  if (!KINDS.includes(kind)) return fail(c, 404, "Seção não encontrada");
+  const { results } = await c.env.DB.prepare(
+    "SELECT * FROM items WHERE kind = ? AND published = 1 ORDER BY sort DESC, date DESC, created_at DESC",
+  )
+    .bind(kind)
+    .all<ItemRow>();
+  return c.json((await aplicar(c.env.DB, "item", c.req.query("lang"), results, (r) => r.id)).map(item));
+});
+
+app.get("/media/:id", async (c) => {
+  const id = c.req.param("id");
+  if (!/^[0-9a-f-]{36}$/.test(id)) return fail(c, 404, "Imagem não encontrada");
+  const meta = await c.env.DB.prepare("SELECT mime, bytes FROM media WHERE id = ?")
+    .bind(id)
+    .first<{ mime: string; bytes: number }>();
+  const obj = meta ? await c.env.MEDIA.get(id) : null;
+  if (!meta || !obj) return fail(c, 404, "Imagem não encontrada");
+  return new Response(obj.body, {
+    headers: {
+      "content-type": meta.mime, // tipo conferido pelos bytes no envio
+      "content-length": String(meta.bytes),
+      "cache-control": "public, max-age=31536000, immutable",
+      "x-content-type-options": "nosniff",
+      "content-security-policy": "default-src 'none'",
+    },
+  });
+});
+
+app.post("/contact", async (c) => {
+  const data = await body(c, ContactInput);
+  if (data instanceof Response) return data;
+  if (await limited(c, "contact", 5, 60 * 60_000)) return fail(c, 429, "Muitas mensagens seguidas. Tente mais tarde.");
+  if (data.website) return c.json({ ok: true }); // robô: finge que deu certo
+  await c.env.DB.prepare("INSERT INTO messages (id, name, email, subject, body, created_at) VALUES (?, ?, ?, ?, ?, ?)")
+    .bind(crypto.randomUUID(), data.name, data.email, data.subject, data.body, now())
+    .run();
+  // Aviso por e-mail depois da resposta; se falhar, a mensagem já está salva no painel.
+  const env = c.env;
+  const smtp = dadosSmtp(env, (await lerConfig(env.DB)).email);
+  if (smtp.pass)
+    c.executionCtx.waitUntil(
+      enviarSmtp({
+        host: smtp.host,
+        porta: 465,
+        usuario: smtp.user,
+        senha: smtp.pass,
+        de: smtp.user,
+        para: smtp.para,
+        dominio: new URL(env.SITE_URL).hostname,
+        mensagem: montarMensagem({
+          de: smtp.user,
+          para: smtp.para,
+          responderPara: data.email,
+          assunto: `[${NOME_ASSUNTO[data.subject]}] ${data.name} pelo site`,
+          texto: `Assunto: ${NOME_ASSUNTO[data.subject]}\nNome: ${data.name}\nE-mail: ${data.email}\n\n${data.body}\n\n— Enviado pelo formulário de ${env.SITE_URL}/contato`,
+          dominio: new URL(env.SITE_URL).hostname,
+        }),
+      }).catch((e) => console.error("e-mail do contato", e)),
+    );
+  return c.json({ ok: true }, 201);
+});
+
+// ---------- login do painel ----------
+app.post("/auth/login", async (c) => {
+  const data = await body(c, LoginInput);
+  if (data instanceof Response) return data;
+  if (await limited(c, "login", 5, 15 * 60_000))
+    return fail(c, 429, "Muitas tentativas. Espere 15 minutos e tente de novo.");
+  const hash = c.env.ADMIN_PASSWORD_HASH ?? "";
+  const emailOk = data.email.toLowerCase() === c.env.ADMIN_EMAIL.toLowerCase();
+  // Sempre verifica um hash (mesmo inválido) para o tempo de resposta não revelar o e-mail.
+  const passOk = await verifyPassword(data.password, emailOk && hash ? hash : DUMMY_HASH);
+  if (!emailOk || !passOk || !hash) return fail(c, 401, "E-mail ou senha incorretos");
+  await c.env.DB.prepare("DELETE FROM hits WHERE kind = 'login' AND ip = ?").bind(ip(c)).run();
+  await c.env.DB.prepare("DELETE FROM sessions WHERE expires_at < ?").bind(now()).run();
+  const token = newToken();
+  await c.env.DB.prepare("INSERT INTO sessions (token_hash, expires_at) VALUES (?, ?)")
+    .bind(await sha256(token), new Date(Date.now() + 14 * DAY).toISOString())
+    .run();
+  setCookie(c, SESSION, token, { path: "/", secure: true, httpOnly: true, sameSite: "Lax", maxAge: 14 * 86_400 });
+  return c.json({ ok: true });
+});
+
+async function hasSession(c: Ctx) {
+  const token = getCookie(c, SESSION);
+  if (!token || !/^[A-Za-z0-9_-]{43}$/.test(token)) return false;
+  const r = await c.env.DB.prepare("SELECT 1 AS ok FROM sessions WHERE token_hash = ? AND expires_at > ?")
+    .bind(await sha256(token), now())
+    .first();
+  return !!r;
+}
+
+app.get("/auth/me", async (c) => c.json((await hasSession(c)) ? { admin: true, email: c.env.ADMIN_EMAIL } : { admin: false }));
+
+app.post("/auth/logout", async (c) => {
+  const token = getCookie(c, SESSION);
+  if (token) await c.env.DB.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(await sha256(token)).run();
+  deleteCookie(c, SESSION, { path: "/", secure: true });
+  return c.json({ ok: true });
+});
+
+// ---------- painel (tudo exige sessão) ----------
+app.post("/auth/logout-all", async (c) => {
+  if (!(await hasSession(c))) return fail(c, 401, "Entre no painel para continuar");
+  await c.env.DB.prepare("DELETE FROM sessions").run();
+  deleteCookie(c, SESSION, { path: "/", secure: true });
+  return c.json({ ok: true });
+});
+
+const requireAdmin: MiddlewareHandler<AppEnv> = async (c, next) =>
+  (await hasSession(c)) ? next() : fail(c, 401, "Entre no painel para continuar");
+app.use("/admin/*", requireAdmin);
+
+app.get("/admin/posts", async (c) => {
+  const { results } = await c.env.DB.prepare(
+    `SELECT posts.id, slug, title, excerpt, '' AS body, cover, published, published_at, updated_at, tema, subtema, resumo_ia, author_id, ${AUTOR_COLS} FROM posts ${AUTOR_JOIN} ORDER BY COALESCE(published_at, posts.created_at) DESC`,
+  ).all<PostRow>();
+  return c.json(results.map(post));
+});
+app.get("/admin/posts/:id", async (c) => {
+  const r = await c.env.DB.prepare(`SELECT posts.*, ${AUTOR_COLS} FROM posts ${AUTOR_JOIN} WHERE posts.id = ?`).bind(c.req.param("id")).first<PostRow>();
+  return r ? c.json(post(r)) : fail(c, 404, "Matéria não encontrada");
+});
+
+/** Guarda como o conteúdo estava antes de ser regravado (histórico de versões, até 30 por conteúdo). */
+const MAX_REVISOES = 30;
+async function guardarRevisao(db: D1Database, kind: TKind, ref: string) {
+  const atual =
+    kind === "page"
+      ? await db.prepare("SELECT data FROM pages WHERE key = ?").bind(ref).first<{ data: string }>().then((r) => r?.data)
+      : await db
+          .prepare(`SELECT * FROM ${kind === "post" ? "posts" : "items"} WHERE id = ?`)
+          .bind(ref)
+          .first()
+          .then((r) => (r ? JSON.stringify(r) : undefined));
+  if (!atual) return;
+  await db.batch([
+    db.prepare("INSERT INTO revisions (id, kind, ref, data, created_at) VALUES (?, ?, ?, ?, ?)").bind(crypto.randomUUID(), kind, ref, atual, now()),
+    db
+      .prepare("DELETE FROM revisions WHERE kind = ?1 AND ref = ?2 AND id NOT IN (SELECT id FROM revisions WHERE kind = ?1 AND ref = ?2 ORDER BY created_at DESC LIMIT ?3)")
+      .bind(kind, ref, MAX_REVISOES),
+  ]);
+}
+
+/** Original mudou: apaga as traduções velhas agora e refaz as 3 em segundo plano. */
+async function retraduzir(c: Ctx, kind: TKind, ref: string) {
+  await invalidar(c.env.DB, kind, ref);
+  c.executionCtx.waitUntil(traduzirTudo(c.env, kind, ref).catch((e) => console.error(e)));
+}
+
+async function savePost(c: Ctx, id: string | null) {
+  const d = await body(c, PostInput);
+  if (d instanceof Response) return d;
+  const db = c.env.DB;
+  const old = id ? await db.prepare("SELECT published_at, author_id FROM posts WHERE id = ?").bind(id).first<PostRow>() : null;
+  if (id && !old) return fail(c, 404, "Matéria não encontrada");
+  let autor = d.authorId === undefined ? (old?.author_id ?? null) : d.authorId;
+  if (autor && !(await db.prepare("SELECT 1 FROM authors WHERE id = ?").bind(autor).first())) {
+    // O autor que a matéria já tinha foi excluído (ex.: ela estava na lixeira): volta ao padrão. Autor novo inexistente: erro.
+    if (autor !== old?.author_id) return fail(c, 400, "Confira os campos destacados", { authorId: "Autor não encontrado" });
+    autor = null;
+  }
+  const taken = await db.prepare("SELECT id FROM posts WHERE slug = ? AND id != ?").bind(d.slug, id ?? "").first();
+  if (taken) return fail(c, 409, "Já existe uma matéria com esse endereço", { slug: "Endereço já usado" });
+  const publishedAt = d.publishedAt ?? old?.published_at ?? (d.published ? now() : null);
+  const newId = id ?? crypto.randomUUID();
+  if (id) await guardarRevisao(db, "post", id);
+  const args = [d.slug, d.title, d.excerpt, d.body, d.cover, d.published ? 1 : 0, publishedAt, now(), d.tema, d.subtema, JSON.stringify(d.seo), autor];
+  if (id)
+    await db
+      .prepare(
+        "UPDATE posts SET slug=?, title=?, excerpt=?, body=?, cover=?, published=?, published_at=?, updated_at=?, tema=?, subtema=?, seo=?, author_id=? WHERE id=?",
+      )
+      .bind(...args, id)
+      .run();
+  else
+    await db
+      .prepare(
+        "INSERT INTO posts (slug, title, excerpt, body, cover, published, published_at, updated_at, tema, subtema, seo, author_id, id, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+      )
+      .bind(...args, newId, now())
+      .run();
+  await c.env.DB.prepare("UPDATE posts SET resumo_ia = NULL, resumo_tentativas = 0 WHERE id = ?").bind(newId).run();
+  await invalidar(c.env.DB, "post", newId);
+  c.executionCtx.waitUntil(resumirETraduzir(c.env, newId).catch((e) => console.error(e)));
+  return c.json({ id: newId }, id ? 200 : 201);
+}
+app.post("/admin/posts", (c) => savePost(c, null));
+app.put("/admin/posts/:id", (c) => savePost(c, c.req.param("id")));
+app.delete("/admin/posts/:id", async (c) => {
+  await paraLixeira(c.env.DB, "post", c.req.param("id"));
+  return c.json({ ok: true });
+});
+
+// ---------- autores ----------
+type AutorRow = { id: string; name: string; photo: string | null; bio: string; links: string; is_default: number; posts: number };
+app.get("/admin/authors", async (c) => {
+  const { results } = await c.env.DB.prepare(
+    `SELECT a.*, (SELECT count(*) FROM posts p WHERE p.author_id = a.id OR (a.is_default = 1 AND (p.author_id IS NULL OR p.author_id NOT IN (SELECT id FROM authors)))) AS posts
+     FROM authors a ORDER BY a.is_default DESC, a.name COLLATE NOCASE`,
+  ).all<AutorRow>();
+  return c.json(results.map((a) => ({ id: a.id, name: a.name, photo: a.photo, bio: a.bio, links: JSON.parse(a.links) as unknown, padrao: a.is_default === 1, posts: a.posts })));
+});
+async function salvarAutor(c: Ctx, id: string | null) {
+  const d = await body(c, AuthorInput);
+  if (d instanceof Response) return d;
+  const db = c.env.DB;
+  if (id) {
+    const r = await db.prepare("UPDATE authors SET name = ?, photo = ?, bio = ?, links = ? WHERE id = ?").bind(d.name, d.photo, d.bio, JSON.stringify(d.links), id).run();
+    if (!r.meta.changes) return fail(c, 404, "Autor não encontrado");
+    return c.json({ id });
+  }
+  const novo = crypto.randomUUID();
+  await db
+    .prepare("INSERT INTO authors (id, name, photo, bio, links, is_default, created_at) VALUES (?, ?, ?, ?, ?, NOT EXISTS (SELECT 1 FROM authors), ?)")
+    .bind(novo, d.name, d.photo, d.bio, JSON.stringify(d.links), now())
+    .run();
+  return c.json({ id: novo }, 201);
+}
+app.post("/admin/authors", (c) => salvarAutor(c, null));
+app.put("/admin/authors/:id", (c) => salvarAutor(c, c.req.param("id")));
+app.post("/admin/authors/:id/padrao", async (c) => {
+  const db = c.env.DB;
+  if (!(await db.prepare("SELECT 1 FROM authors WHERE id = ?").bind(c.req.param("id")).first())) return fail(c, 404, "Autor não encontrado");
+  await db.prepare("UPDATE authors SET is_default = (id = ?)").bind(c.req.param("id")).run();
+  return c.json({ ok: true });
+});
+app.delete("/admin/authors/:id", async (c) => {
+  const db = c.env.DB;
+  const a = await db.prepare("SELECT is_default FROM authors WHERE id = ?").bind(c.req.param("id")).first<{ is_default: number }>();
+  if (!a) return fail(c, 404, "Autor não encontrado");
+  if (a.is_default) return fail(c, 409, "O autor padrão não pode ser excluído. Escolha outro como padrão antes.");
+  // As matérias dele passam a mostrar o autor padrão.
+  await db.batch([
+    db.prepare("UPDATE posts SET author_id = NULL WHERE author_id = ?").bind(c.req.param("id")),
+    db.prepare("DELETE FROM authors WHERE id = ?").bind(c.req.param("id")),
+  ]);
+  return c.json({ ok: true });
+});
+
+/** Ações em várias matérias de uma vez. */
+const Lote = z.object({ ids: z.array(z.uuid()).min(1).max(200), acao: z.enum(["publicar", "rascunho", "lixeira"]) });
+app.post("/admin/posts/lote", async (c) => {
+  const d = await body(c, Lote);
+  if (d instanceof Response) return d;
+  const db = c.env.DB;
+  for (const id of d.ids) {
+    if (d.acao === "lixeira") await paraLixeira(db, "post", id);
+    else {
+      await guardarRevisao(db, "post", id);
+      if (d.acao === "publicar")
+        await db.prepare("UPDATE posts SET published = 1, published_at = COALESCE(published_at, ?1), updated_at = ?1 WHERE id = ?2").bind(now(), id).run();
+      else await db.prepare("UPDATE posts SET published = 0, updated_at = ? WHERE id = ?").bind(now(), id).run();
+      if (d.acao === "publicar") {
+        await invalidar(db, "post", id);
+        c.executionCtx.waitUntil(resumirETraduzir(c.env, id).catch((e) => console.error(e)));
+      }
+    }
+  }
+  return c.json({ ok: true, feitas: d.ids.length });
+});
+
+// ---------- lixeira ----------
+const TABELA = { post: "posts", item: "items" } as const;
+/** Move a linha inteira para a lixeira (30 dias) e tira do site. */
+async function paraLixeira(db: D1Database, kind: "post" | "item", id: string) {
+  const row = await db.prepare(`SELECT * FROM ${TABELA[kind]} WHERE id = ?`).bind(id).first();
+  if (!row) return false;
+  await db.batch([
+    db.prepare("INSERT OR REPLACE INTO trash (id, kind, data, deleted_at) VALUES (?, ?, ?, ?)").bind(id, kind, JSON.stringify(row), now()),
+    db.prepare(`DELETE FROM ${TABELA[kind]} WHERE id = ?`).bind(id),
+    db.prepare("DELETE FROM translations WHERE kind = ? AND ref = ?").bind(kind, id),
+  ]);
+  return true;
+}
+app.get("/admin/trash", async (c) => {
+  const { results } = await c.env.DB.prepare(
+    "SELECT id, kind, json_extract(data, '$.title') AS title, json_extract(data, '$.kind') AS secao, deleted_at FROM trash ORDER BY deleted_at DESC",
+  ).all();
+  return c.json(results);
+});
+app.post("/admin/trash/:id/restaurar", async (c) => {
+  const db = c.env.DB;
+  const t = await db.prepare("SELECT kind, data FROM trash WHERE id = ?").bind(c.req.param("id")).first<{ kind: "post" | "item"; data: string }>();
+  if (!t) return fail(c, 404, "Não está na lixeira");
+  const row = JSON.parse(t.data) as Record<string, unknown>;
+  // Só colunas que existem hoje na tabela (o JSON veio do próprio banco, mas a tabela pode ter mudado).
+  const { results: cols } = await db.prepare(`PRAGMA table_info(${TABELA[t.kind]})`).all<{ name: string }>();
+  const nomes = cols.map((x) => x.name).filter((n) => n in row);
+  if (t.kind === "post") {
+    const taken = await db.prepare("SELECT 1 FROM posts WHERE slug = ?").bind(row.slug as string).first();
+    if (taken) return fail(c, 409, "Já existe outra matéria com esse endereço. Mude o endereço dela antes de restaurar.");
+  } else if (row.slug) {
+    const taken = await db.prepare("SELECT 1 FROM items WHERE kind = ? AND slug = ?").bind(row.kind as string, row.slug as string).first();
+    if (taken) return fail(c, 409, "Já existe outro item com esse endereço. Mude o endereço dele antes de restaurar.");
+  }
+  await db.batch([
+    db.prepare(`INSERT INTO ${TABELA[t.kind]} (${nomes.join(",")}) VALUES (${nomes.map(() => "?").join(",")})`).bind(...nomes.map((n) => row[n] as string | number | null)),
+    db.prepare("DELETE FROM trash WHERE id = ?").bind(c.req.param("id")),
+  ]);
+  c.executionCtx.waitUntil(traduzirTudo(c.env, t.kind, c.req.param("id")).catch((e) => console.error(e)));
+  return c.json({ ok: true, kind: t.kind, secao: row.kind ?? null });
+});
+app.delete("/admin/trash/:id", async (c) => {
+  await c.env.DB.prepare("DELETE FROM trash WHERE id = ?").bind(c.req.param("id")).run();
+  await c.env.DB.prepare("DELETE FROM revisions WHERE ref = ?").bind(c.req.param("id")).run();
+  return c.json({ ok: true });
+});
+
+app.get("/admin/items/:kind", async (c) => {
+  const { results } = await c.env.DB.prepare(
+    "SELECT * FROM items WHERE kind = ? ORDER BY sort DESC, date DESC, created_at DESC",
+  )
+    .bind(c.req.param("kind"))
+    .all<ItemRow>();
+  return c.json(results.map(item));
+});
+async function saveItem(c: Ctx, kind: string, id: string | null) {
+  if (!KINDS.includes(kind as Kind)) return fail(c, 404, "Seção não encontrada");
+  const d = await body(c, ItemInput);
+  if (d instanceof Response) return d;
+  if (d.slug) {
+    const taken = await c.env.DB.prepare("SELECT id FROM items WHERE kind = ? AND slug = ? AND id != ?").bind(kind, d.slug, id ?? "").first();
+    if (taken) return fail(c, 409, "Já existe um item com esse endereço", { slug: "Endereço já usado" });
+  }
+  const args = [d.title, d.subtitle, d.place, d.date, d.url, d.image, d.body, d.sort, d.published ? 1 : 0, now(), d.slug, JSON.stringify(d.seo), d.tipo];
+  if (id) {
+    await guardarRevisao(c.env.DB, "item", id);
+    const r = await c.env.DB.prepare(
+      "UPDATE items SET title=?, subtitle=?, place=?, date=?, url=?, image=?, body=?, sort=?, published=?, updated_at=?, slug=?, seo=?, tipo=? WHERE id=? AND kind=?",
+    )
+      .bind(...args, id, kind)
+      .run();
+    if (!r.meta.changes) return fail(c, 404, "Item não encontrado");
+    await retraduzir(c, "item", id);
+    return c.json({ id });
+  }
+  const newId = crypto.randomUUID();
+  await c.env.DB.prepare(
+    "INSERT INTO items (title, subtitle, place, date, url, image, body, sort, published, updated_at, slug, seo, tipo, id, kind, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+  )
+    .bind(...args, newId, kind, now())
+    .run();
+  await retraduzir(c, "item", newId);
+  return c.json({ id: newId }, 201);
+}
+app.post("/admin/items/:kind", (c) => saveItem(c, c.req.param("kind"), null));
+app.put("/admin/items/:kind/:id", (c) => saveItem(c, c.req.param("kind"), c.req.param("id")));
+app.delete("/admin/items/:kind/:id", async (c) => {
+  await paraLixeira(c.env.DB, "item", c.req.param("id"));
+  return c.json({ ok: true });
+});
+
+app.get("/admin/config", async (c) => c.json(await lerConfig(c.env.DB)));
+// Valores das variáveis do servidor, para o painel mostrar como exemplo (a senha nunca sai: só se existe).
+app.get("/admin/email-servidor", (c) =>
+  c.json({ smtpHost: c.env.SMTP_HOST ?? "", smtpUser: c.env.SMTP_USER ?? "", avisoPara: c.env.ADMIN_EMAIL, temSenha: !!c.env.SMTP_PASS }),
+);
+app.put("/admin/config/:chave", async (c) => {
+  const chave = c.req.param("chave");
+  if (!Object.hasOwn(ESQUEMAS, chave)) return fail(c, 404, "Configuração não encontrada");
+  const d = await body(c, ESQUEMAS[chave as ChaveConfig]);
+  if (d instanceof Response) return d;
+  await c.env.DB.prepare("INSERT INTO config (key, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at")
+    .bind(chave, JSON.stringify(d), now())
+    .run();
+  return c.json({ ok: true });
+});
+
+app.put("/admin/pages/:key", async (c) => {
+  const key = c.req.param("key") as PageKey;
+  if (!(key in PageInput)) return fail(c, 404, "Página não encontrada");
+  const d = await body(c, PageInput[key]);
+  if (d instanceof Response) return d;
+  await guardarRevisao(c.env.DB, "page", key);
+  await c.env.DB.prepare("UPDATE pages SET data = ?, updated_at = ? WHERE key = ?").bind(JSON.stringify(d), now(), key).run();
+  await retraduzir(c, "page", key);
+  return c.json({ ok: true });
+});
+
+// Histórico de versões: lista (sem o conteúdo) e uma versão inteira para restaurar no editor.
+app.get("/admin/revisions/:kind/:ref", async (c) => {
+  const { results } = await c.env.DB.prepare(
+    "SELECT id, created_at, json_extract(data, '$.title') AS title, length(data) AS tamanho FROM revisions WHERE kind = ? AND ref = ? ORDER BY created_at DESC",
+  )
+    .bind(c.req.param("kind"), c.req.param("ref"))
+    .all();
+  return c.json(results);
+});
+app.get("/admin/revision/:id", async (c) => {
+  const r = await c.env.DB.prepare("SELECT data FROM revisions WHERE id = ?").bind(c.req.param("id")).first<{ data: string }>();
+  return r ? c.json(JSON.parse(r.data)) : fail(c, 404, "Versão não encontrada");
+});
+
+app.get("/admin/messages", async (c) => {
+  const { results } = await c.env.DB.prepare("SELECT * FROM messages ORDER BY created_at DESC LIMIT 200").all();
+  return c.json(results);
+});
+app.patch("/admin/messages/:id", async (c) => {
+  await c.env.DB.prepare("UPDATE messages SET read = 1 WHERE id = ?").bind(c.req.param("id")).run();
+  return c.json({ ok: true });
+});
+app.delete("/admin/messages/:id", async (c) => {
+  await c.env.DB.prepare("DELETE FROM messages WHERE id = ?").bind(c.req.param("id")).run();
+  return c.json({ ok: true });
+});
+
+app.post("/admin/media", async (c) => {
+  if (Number(c.req.header("content-length") ?? 0) > MAX_IMAGE_BYTES) return fail(c, 413, "Imagem acima de 5 MB");
+  const bytes = new Uint8Array(await c.req.arrayBuffer());
+  if (bytes.byteLength > MAX_IMAGE_BYTES) return fail(c, 413, "Imagem acima de 5 MB");
+  const mime = detectImage(bytes);
+  if (!mime) return fail(c, 415, "Envie JPG, PNG, WebP ou AVIF");
+  const id = crypto.randomUUID();
+  // Nome do arquivo (só para achar na biblioteca): vem codificado no cabeçalho, limpo e curto.
+  let nome = "";
+  try {
+    nome = decodeURIComponent(c.req.header("x-nome") ?? "");
+  } catch {}
+  nome = nome.replace(/[^\p{L}\p{N} ._()-]/gu, "").slice(0, 120);
+  await c.env.MEDIA.put(id, bytes, { httpMetadata: { contentType: mime } });
+  await c.env.DB.prepare("INSERT INTO media (id, mime, bytes, created_at, name) VALUES (?, ?, ?, ?, ?)")
+    .bind(id, mime, bytes.byteLength, now(), nome)
+    .run();
+  return c.json({ id }, 201);
+});
+
+// ---------- biblioteca de imagens ----------
+// Onde cada imagem é usada: capa, texto ou SEO de matérias e itens, páginas fixas e itens na lixeira.
+const USO = `(SELECT count(*) FROM posts WHERE cover = m.id OR instr(body, m.id) OR instr(seo, m.id))
+  + (SELECT count(*) FROM items WHERE image = m.id OR instr(body, m.id) OR instr(seo, m.id))
+  + (SELECT count(*) FROM pages WHERE instr(data, m.id))
+  + (SELECT count(*) FROM trash WHERE instr(data, m.id))
+  + (SELECT count(*) FROM config WHERE instr(data, m.id))
+  + (SELECT count(*) FROM authors WHERE photo = m.id)`;
+app.get("/admin/media", async (c) => {
+  const { results } = await c.env.DB.prepare(`SELECT m.id, m.mime, m.bytes, m.created_at, m.name, m.alt, ${USO} AS uso FROM media m ORDER BY m.created_at DESC`).all();
+  return c.json(results);
+});
+app.patch("/admin/media/:id", async (c) => {
+  const d = await body(c, z.object({ alt: z.string().trim().max(300) }));
+  if (d instanceof Response) return d;
+  await c.env.DB.prepare("UPDATE media SET alt = ? WHERE id = ?").bind(d.alt, c.req.param("id")).run();
+  return c.json({ ok: true });
+});
+app.delete("/admin/media/:id", async (c) => {
+  const id = c.req.param("id");
+  const r = await c.env.DB.prepare(`SELECT ${USO} AS uso FROM media m WHERE m.id = ?`).bind(id).first<{ uso: number }>();
+  if (!r) return fail(c, 404, "Imagem não encontrada");
+  if (r.uso > 0) return fail(c, 409, "Esta imagem está em uso. Tire ela das páginas antes de excluir.");
+  await c.env.DB.prepare("DELETE FROM media WHERE id = ?").bind(id).run();
+  await c.env.MEDIA.delete(id);
+  return c.json({ ok: true });
+});
+
+// ---------- painel inicial ----------
+app.get("/admin/resumo", async (c) => {
+  const db = c.env.DB;
+  const agora = now();
+  const [posts, visitas, maisLidas, agendadas, msgs, ultimas, itens, lixeira, imagens, recentes, rascunhos] = await db.batch([
+    db.prepare(
+      "SELECT sum(published = 1 AND published_at <= ?1) AS publicadas, sum(published = 1 AND published_at > ?1) AS agendadas, sum(published = 0) AS rascunhos FROM posts",
+    ).bind(agora),
+    db.prepare("SELECT coalesce(sum(views), 0) AS total FROM posts"),
+    db.prepare("SELECT id, title, slug, views FROM posts WHERE published = 1 AND views > 0 ORDER BY views DESC LIMIT 5"),
+    db.prepare("SELECT id, title, published_at FROM posts WHERE published = 1 AND published_at > ? ORDER BY published_at LIMIT 5").bind(agora),
+    db.prepare("SELECT count(*) AS n FROM messages WHERE read = 0"),
+    db.prepare("SELECT id, name, body, created_at, read FROM messages ORDER BY created_at DESC LIMIT 5"),
+    db.prepare("SELECT kind, count(*) AS n FROM items GROUP BY kind"),
+    db.prepare("SELECT count(*) AS n FROM trash"),
+    db.prepare("SELECT count(*) AS n, coalesce(sum(bytes), 0) AS bytes FROM media"),
+    db.prepare("SELECT id, title, slug, published_at FROM posts WHERE published = 1 AND published_at <= ? ORDER BY published_at DESC LIMIT 5").bind(agora),
+    db.prepare("SELECT id, title, updated_at FROM posts WHERE published = 0 ORDER BY updated_at DESC LIMIT 3"),
+  ]);
+  return c.json({
+    posts: posts!.results[0],
+    visitas: (visitas!.results[0] as { total: number }).total,
+    maisLidas: maisLidas!.results,
+    agendadas: agendadas!.results,
+    naoLidas: (msgs!.results[0] as { n: number }).n,
+    ultimas: ultimas!.results,
+    itens: Object.fromEntries((itens!.results as { kind: string; n: number }[]).map((x) => [x.kind, x.n])),
+    lixeira: (lixeira!.results[0] as { n: number }).n,
+    imagens: imagens!.results[0],
+    recentes: recentes!.results,
+    rascunhos: rascunhos!.results,
+    pendentes: (await pendentes(db, 1000)).length,
+  });
+});
+
+// ---------- estatísticas (números reais) ----------
+app.get("/admin/estatisticas", async (c) => {
+  const dias = Math.min(Math.max(Number(c.req.query("dias")) || 30, 1), 400);
+  const desde = diaBrasil(Date.now() - (dias - 1) * DAY);
+  const db = c.env.DB;
+  const soma = (col: string, where = "") =>
+    db.prepare(`SELECT ${col} AS nome, sum(entradas) AS visitas, sum(paginas) AS paginas FROM visitas WHERE dia >= ?1 ${where} GROUP BY ${col} ORDER BY visitas DESC, paginas DESC LIMIT 15`).bind(desde);
+  const [porDia, paginas, origens, paises, aparelhos, materias] = await db.batch([
+    db.prepare("SELECT dia, sum(entradas) AS visitas, sum(paginas) AS paginas FROM visitas WHERE dia >= ? GROUP BY dia ORDER BY dia").bind(desde),
+    db.prepare("SELECT caminho AS nome, sum(paginas) AS paginas FROM visitas WHERE dia >= ? GROUP BY caminho ORDER BY paginas DESC LIMIT 15").bind(desde),
+    soma("origem", "AND entradas > 0"),
+    soma("pais", "AND entradas > 0"),
+    soma("aparelho", "AND entradas > 0"),
+    db.prepare(
+      "SELECT slug, title, views, curtidas, compartilhamentos FROM posts WHERE published = 1 ORDER BY curtidas DESC, compartilhamentos DESC, views DESC LIMIT 20",
+    ),
+  ]);
+  return c.json({
+    dias,
+    desde,
+    porDia: porDia!.results,
+    paginas: paginas!.results,
+    origens: origens!.results,
+    paises: paises!.results,
+    aparelhos: aparelhos!.results,
+    materias: materias!.results,
+  });
+});
+
+// ---------- chaves de IA (tradução automática) ----------
+const ERRO_IA: Record<string, string> = {
+  auth: "O provedor recusou a chave. Confira se copiou certo.",
+  "rate-limited": "O provedor está limitando pedidos agora. Tente em alguns minutos.",
+  "provider-error": "O provedor respondeu com erro. Tente de novo.",
+  unreachable: "Não foi possível falar com o provedor.",
+};
+const ChaveIA = z.object({
+  provider: z.enum(PROVIDERS),
+  key: z.string().trim().min(8).max(500),
+  model: z.string().trim().max(100).regex(/^[A-Za-z0-9._:/-]*$/).default(""),
+});
+
+app.get("/admin/ai", async (c) => {
+  const { results } = await c.env.DB.prepare("SELECT id, provider, model, last4, created_at FROM ai_keys ORDER BY created_at").all();
+  const falta = await pendentes(c.env.DB, 1000);
+  return c.json({ keys: results, kek: !!c.env.KEK, pendentes: falta.length });
+});
+
+/** Testa a chave (lista os modelos dela). Não grava nada. */
+app.post("/admin/ai/test", async (c) => {
+  const d = await body(c, ChaveIA);
+  if (d instanceof Response) return d;
+  const r = await testConnection(fetch, d.provider, d.key, d.model || undefined);
+  return r.ok ? c.json(r) : fail(c, 400, ERRO_IA[r.error] ?? "Falha ao testar a chave");
+});
+
+app.post("/admin/ai/keys", async (c) => {
+  const d = await body(c, ChaveIA);
+  if (d instanceof Response) return d;
+  if (!c.env.KEK) return fail(c, 400, "Falta configurar o segredo KEK no servidor (ver README)");
+  if (!d.model) return fail(c, 400, "Escolha o modelo", { model: "Escolha o modelo" });
+  const r = await testConnection(fetch, d.provider as AiProvider, d.key, d.model);
+  if (!r.ok) return fail(c, 400, ERRO_IA[r.error] ?? "Falha ao testar a chave");
+  if (r.modelFound === false) return fail(c, 400, "Esse modelo não existe para essa chave", { model: "Modelo não encontrado" });
+  const id = crypto.randomUUID();
+  const sealed = await seal(await importKek(c.env.KEK), new TextEncoder().encode(d.key), `ai_key:${id}`);
+  await c.env.DB.prepare("INSERT INTO ai_keys (id, provider, model, sealed, last4, created_at) VALUES (?, ?, ?, ?, ?, ?)")
+    .bind(id, d.provider, d.model, sealed, d.key.slice(-4), now())
+    .run();
+  // Com chave nova, tenta o que estava esperando.
+  c.executionCtx.waitUntil(rodarPendentes(c.env, 6).catch((e) => console.error(e)));
+  return c.json({ id }, 201);
+});
+
+app.delete("/admin/ai/keys/:id", async (c) => {
+  await c.env.DB.prepare("DELETE FROM ai_keys WHERE id = ?").bind(c.req.param("id")).run();
+  return c.json({ ok: true });
+});
+
+/** Traduz agora um lote do que falta (o resto continua sozinho a cada 10 minutos). */
+app.post("/admin/ai/run", async (c) => {
+  await resumosPendentes(c.env, 3);
+  const feitas = await rodarPendentes(c.env, 4);
+  return c.json({ feitas, pendentes: (await pendentes(c.env.DB, 1000)).length });
+});
+
+app.notFound((c) => fail(c, 404, "Endereço não encontrado"));
+app.onError((err, c) => {
+  console.error(err);
+  return c.json({ erro: "Erro interno. Tente de novo." }, 500);
+});
+
+export default {
+  async fetch(req, env, ctx) {
+    const url = new URL(req.url);
+    // Servidor de teste no computador (LOCAL_DEV no .dev.vars): sem cadeado e sem HSTS.
+    const local = env.LOCAL_DEV === "1" || url.hostname === "localhost" || url.hostname === "127.0.0.1";
+    // Sempre com cadeado; e um endereço só para o Google: www → sem www.
+    if ((url.protocol === "http:" && !local) || url.hostname.startsWith("www."))
+      return Response.redirect(`https://${url.hostname.replace(/^www\./, "")}${url.pathname}${url.search}`, 301);
+    return comSeguranca(await rotear(req, env, ctx, url), url, local);
+  },
+  // A cada 10 minutos: traduz o que ficou pendente (chave nova, falha passageira, limite do provedor).
+  async scheduled(_e: ScheduledController, env: Env, ctx: ExecutionContext) {
+    ctx.waitUntil(resumosPendentes(env, 5).then(() => rodarPendentes(env, 9)));
+    // Lixeira guarda por 30 dias; tentativas de login/contato e sessões vencidas não precisam ficar.
+    ctx.waitUntil(
+      env.DB.batch([
+        env.DB.prepare("DELETE FROM trash WHERE deleted_at < ?").bind(ago(30 * DAY)),
+        env.DB.prepare("DELETE FROM hits WHERE at < ?").bind(ago(DAY)),
+        // Estatísticas: guarda pouco mais de um ano.
+        env.DB.prepare("DELETE FROM visitas WHERE dia < ?").bind(diaBrasil(Date.now() - 400 * DAY)),
+        env.DB.prepare("DELETE FROM sessions WHERE expires_at < ?").bind(now()),
+      ]),
+    );
+  },
+} satisfies ExportedHandler<Env>;
+
+async function rotear(req: Request, env: Env, ctx: ExecutionContext, url: URL): Promise<Response> {
+    if (url.pathname.startsWith("/api/")) return app.fetch(req, env, ctx);
+    const base = env.SITE_URL || url.origin;
+    if (url.pathname === "/sitemap.xml") return sitemap(env, base);
+    if (url.pathname === "/robots.txt") return robots(base);
+    // A seção Artigos virou Publicações: o endereço antigo continua funcionando.
+    const antigo = url.pathname.match(/^(\/(?:en|it|es))?\/artigos\/?$/);
+    if (antigo) return Response.redirect(`${url.origin}${antigo[1] ?? ""}/publicacoes`, 301);
+    if (url.pathname.startsWith("/assets/")) {
+      // Arquivo que não existe (ex.: versão antiga, ou pedido durante a troca de versão) não pode virar a página
+      // do site guardada por 1 ano no cache: responde 404 sem cache.
+      const r = await env.ASSETS.fetch(req);
+      if (r.status === 200 && !(r.headers.get("content-type") ?? "").includes("text/html")) return r;
+      return new Response("Arquivo não encontrado", { status: 404, headers: { "cache-control": "no-store" } });
+    }
+    if (req.method === "GET" || req.method === "HEAD") return paginaComSeo(req, env, base);
+    return env.ASSETS.fetch(req);
+}
+
+/**
+ * Cabeçalhos de segurança em toda resposta: cadeado obrigatório (HSTS), sem abrir o site dentro de outro (clickjacking),
+ * sem adivinhar tipo de arquivo, e painel/API fora dos buscadores. A página HTML já vem com a CSP (worker/seo.ts).
+ */
+function comSeguranca(res: Response, url: URL, local: boolean) {
+  const r = new Response(res.body, res);
+  const h = r.headers;
+  if (!local) h.set("strict-transport-security", "max-age=31536000");
+  h.set("x-content-type-options", "nosniff");
+  h.set("x-frame-options", "DENY");
+  h.set("referrer-policy", "strict-origin-when-cross-origin");
+  h.set("permissions-policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=()");
+  h.set("cross-origin-opener-policy", "same-origin");
+  if (!h.has("content-security-policy")) h.set("content-security-policy", "default-src 'none'; frame-ancestors 'none'");
+  if (url.pathname.startsWith("/api/") || url.pathname === "/admin" || url.pathname.startsWith("/admin/")) h.set("x-robots-tag", "noindex, nofollow");
+  return r;
+}
