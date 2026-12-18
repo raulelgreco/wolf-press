@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useState, type FormEvent } from "react";
-import { nomesTema, OPCOES_TEMAS } from "../../temas";
+import { nomesTema, opcoesTemas } from "../../temas";
 import { api, type Post } from "../../api";
-import { Campo, Confirmar, msgErro, useAviso } from "../../components/admin-ui";
+import { Campo, Confirmar, msgErro, useAviso, useDadosSite } from "../../components/admin-ui";
 import { Cabeca } from "../ui";
 import { useT } from "../idioma";
 import { hrefDe } from "../menu";
@@ -51,6 +51,7 @@ const mesDe = (iso: string | null) => (iso ? iso.slice(0, 7) : "");
 
 function ListaMaterias() {
   const { t, idioma, data } = useT();
+  const cats = useDadosSite().categorias;
   const { ir } = useRota();
   const avisar = useAviso();
   const [lista, setLista] = useState<Post[] | null>(null);
@@ -211,9 +212,9 @@ function ListaMaterias() {
                   </select>
                   <select className="campo !min-h-10 !w-auto text-sm" aria-label={t.filtrarTema} value={tema} onChange={(e) => setTema(e.target.value)}>
                     <option value="">{t.todosTemas}</option>
-                    {OPCOES_TEMAS.map((x) => (
+                    {opcoesTemas(cats).map((x) => (
                       <option key={x.chave} value={x.chave}>
-                        {nomesTema(x.chave, null, idioma)?.tema ?? x.nome}
+                        {nomesTema(cats, x.chave, null, idioma)?.tema ?? x.nome}
                       </option>
                     ))}
                   </select>
@@ -252,7 +253,7 @@ function ListaMaterias() {
                 <tbody>
                   {nestaPagina.map((p) => {
                     const st = statusDe(p);
-                    const nt = nomesTema(p.tema, p.subtema, idioma);
+                    const nt = nomesTema(cats, p.tema, p.subtema, idioma);
                     if (rapida === p.id)
                       return (
                         <tr key={p.id} className="border-t border-linha bg-creme/70">
@@ -342,6 +343,7 @@ function ListaMaterias() {
 /** Edição rápida (como no WordPress): muda só título, endereço, data, situação e tema, sem abrir o editor. */
 function EdicaoRapida({ id, onFim }: { id: string; onFim: (mudou: boolean) => void }) {
   const { t, idioma } = useT();
+  const cats = useDadosSite().categorias;
   const avisar = useAviso();
   const [post, setPost] = useState<Post | null>(null);
   const [f, setF] = useState({ title: "", slug: "", publishedAt: "", published: false, tema: "", subtema: "" });
@@ -395,9 +397,9 @@ function EdicaoRapida({ id, onFim }: { id: string; onFim: (mudou: boolean) => vo
         <Campo label={t.tema}>
           <select className="campo" value={f.tema} onChange={(e) => setF((x) => ({ ...x, tema: e.target.value, subtema: "" }))}>
             <option value="">{t.semTema}</option>
-            {OPCOES_TEMAS.map((x) => (
+            {opcoesTemas(cats).map((x) => (
               <option key={x.chave} value={x.chave}>
-                {nomesTema(x.chave, null, idioma)?.tema ?? x.nome}
+                {nomesTema(cats, x.chave, null, idioma)?.tema ?? x.nome}
               </option>
             ))}
           </select>
@@ -405,9 +407,9 @@ function EdicaoRapida({ id, onFim }: { id: string; onFim: (mudou: boolean) => vo
         <Campo label={t.subtema}>
           <select className="campo" value={f.subtema} disabled={!f.tema} onChange={(e) => set("subtema", e.target.value)}>
             <option value="">{t.semSubtema}</option>
-            {OPCOES_TEMAS.find((x) => x.chave === f.tema)?.subtemas.map((s) => (
+            {opcoesTemas(cats).find((x) => x.chave === f.tema)?.subtemas.map((s) => (
               <option key={s.chave} value={s.chave}>
-                {nomesTema(f.tema, s.chave, idioma)?.subtema ?? s.nome}
+                {nomesTema(cats, f.tema, s.chave, idioma)?.subtema ?? s.nome}
               </option>
             ))}
           </select>

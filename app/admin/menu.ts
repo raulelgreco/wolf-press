@@ -12,7 +12,7 @@ export type ItemMenu = { id: TelaId; icone: string; rotulo: Chave; subs?: { sub?
 
 export const MENU: ItemMenu[] = [
   { id: "painel", icone: "casa", rotulo: "painel", subs: [{ rotulo: "inicio" }, { sub: "estatisticas", rotulo: "estatisticas" }] },
-  { id: "materias", icone: "texto", rotulo: "menuMaterias", subs: [{ rotulo: "todasMaterias" }, { sub: "nova", rotulo: "adicionarNova" }] },
+  { id: "materias", icone: "texto", rotulo: "menuMaterias", subs: [{ rotulo: "todasMaterias" }, { sub: "nova", rotulo: "adicionarNova" }, { sub: "categorias", rotulo: "categorias" }] },
   { id: "midia", icone: "imagem", rotulo: "midia", subs: [{ rotulo: "biblioteca" }, { sub: "enviar", rotulo: "enviarImagem" }] },
   {
     id: "paginas",
@@ -30,7 +30,7 @@ export const MENU: ItemMenu[] = [
   { id: "palestra", icone: "microfone", rotulo: "itPalestraTitulo", subs: [{ rotulo: "todos" }, { sub: "novo", rotulo: "adicionarNovo" }] },
   { id: "projeto", icone: "foguete", rotulo: "itProjetoTitulo", subs: [{ rotulo: "todos" }, { sub: "novo", rotulo: "adicionarNovo" }] },
   { id: "mensagens", icone: "envelope", rotulo: "mensagens", bolha: "naoLidas" },
-  { id: "aparencia", icone: "pincel", rotulo: "aparencia", subs: [{ sub: "personalizar", rotulo: "personalizar" }, { sub: "rodape", rotulo: "rodape" }] },
+  { id: "aparencia", icone: "pincel", rotulo: "aparencia", subs: [{ sub: "personalizar", rotulo: "personalizar" }, { sub: "secoes", rotulo: "menuESecoes" }, { sub: "rodape", rotulo: "rodape" }] },
   { id: "ferramentas", icone: "ferramenta", rotulo: "ferramentas", subs: [{ sub: "lixeira", rotulo: "lixeira" }] },
   { id: "usuarios", icone: "pessoa", rotulo: "usuarios", subs: [{ sub: "perfil", rotulo: "seuPerfil" }, { sub: "autores", rotulo: "autores" }] },
   {
@@ -49,12 +49,12 @@ export const MENU: ItemMenu[] = [
 // Subtelas aceitas: "" = a tela sem sub; com "+id" exige um id depois (editar/abc).
 const SUBS: Record<TelaId, readonly string[]> = {
   painel: ["", "estatisticas"],
-  materias: ["", "nova", "editar+id", "duplicar+id"],
+  materias: ["", "nova", "editar+id", "duplicar+id", "categorias"],
   midia: ["", "enviar"],
   paginas: PAGINAS,
   ...(Object.fromEntries(TIPOS.map((t) => [t, ["", "novo", "editar+id"]])) as Record<(typeof TIPOS)[number], string[]>),
   mensagens: [""],
-  aparencia: ["personalizar", "rodape"],
+  aparencia: ["personalizar", "secoes", "rodape"],
   ferramentas: ["lixeira"],
   usuarios: ["perfil", "autores"],
   configuracoes: ["geral", "idiomas", "email", "ia"],

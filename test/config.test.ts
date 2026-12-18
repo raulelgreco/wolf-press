@@ -1,4 +1,6 @@
 import { env, SELF } from "cloudflare:test";
+import { nomesTema } from "../app/temas";
+import type { Categoria } from "../worker/config";
 import { describe, expect, it } from "vitest";
 import { CONFIG_PADRAO } from "../worker/config";
 
@@ -65,5 +67,46 @@ describe("configuração", () => {
     expect((await api("/admin/config/aparencia", { method: "PUT", headers: { cookie }, body: JSON.stringify({ ...cfg.aparencia, mascote: id }) })).status).toBe(200);
     expect(await uso()).toBe(1);
     await api("/admin/config/aparencia", { method: "PUT", headers: { cookie }, body: JSON.stringify(cfg.aparencia) });
+  });
+});
+
+describe("nomesTema (categorias da configuração)", () => {
+  const lista: Categoria[] = [
+    { chave: "filosofia", nomes: { pt: "Filosofia", en: "Philosophy", it: "", es: "Filosofía" }, cor: "terra", subtemas: [{ chave: "etica", nomes: { pt: "Ética", en: "Ethics", it: "", es: "" } }] },
+  ];
+  it("nome no idioma; vazio volta ao português; desconhecido = null", () => {
+    expect(nomesTema(lista, "filosofia", "etica", "en")).toEqual({ tema: "Philosophy", subtema: "Ethics" });
+    expect(nomesTema(lista, "filosofia", "etica", "it")).toEqual({ tema: "Filosofia", subtema: "Ética" });
+    expect(nomesTema(lista, "filosofia", null, "es")).toEqual({ tema: "Filosofía", subtema: null });
+    expect(nomesTema(lista, "culinaria", null, "pt")).toBeNull();
+    expect(nomesTema(lista, null, null, "pt")).toBeNull();
+  });
+});
+
+describe("chave de categoria nova", () => {
+  it("sai do nome, sem acento, e não repete", async () => {
+    const { chaveNova } = await import("../app/admin/telas/categorias");
+    expect(chaveNova("Filosofia da Ciência", [])).toBe("filosofia-da-ciencia");
+    expect(chaveNova("História", ["historia"])).toBe("historia-2");
+    expect(chaveNova("História", ["historia", "historia-2"])).toBe("historia-3");
+    expect(chaveNova("!!!", [])).toBe("categoria");
+    expect(chaveNova("a".repeat(80), []).length).toBeLessThanOrEqual(40);
+  });
+});
+
+describe("secoesDoMenu", () => {
+  it("segue a ordem, tira as desligadas e usa o nome do idioma ou o padrão", async () => {
+    const { secoesDoMenu, SECOES_PADRAO } = await import("../app/secoes");
+    const { DICT } = await import("../app/i18n");
+    const s = structuredClone(SECOES_PADRAO);
+    s.ordem = ["inicio", "contato", "noticias", "sobre", "publicacoes", "atuacao", "palestras", "projetos"];
+    s.itens.palestras.ativa = false;
+    s.itens.publicacoes.nome.pt = "Livros";
+    const pt = secoesDoMenu(s, DICT.pt, "pt");
+    expect(pt.map((x) => x.to)).toEqual(["/", "/contato", "/noticias", "/sobre", "/publicacoes", "/atuacao", "/projetos"]);
+    expect(pt.find((x) => x.id === "publicacoes")?.nome).toBe("Livros");
+    expect(secoesDoMenu(s, DICT.en, "en").find((x) => x.id === "publicacoes")?.nome).toBe("Publications");
+    s.itens.noticias.ativa = false; // nunca desliga
+    expect(secoesDoMenu(s, DICT.pt, "pt").some((x) => x.id === "noticias")).toBe(true);
   });
 });

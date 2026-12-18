@@ -3,6 +3,7 @@ import { DICT, isLang, useT } from "../i18n";
 import { Markdown } from "../markdown";
 import { Reveal } from "../components/reveal";
 import { Titulo } from "../components/titulo";
+import { useSecao } from "../components/menu";
 import { useSite } from "./publico";
 
 export const clientLoader = ({ params }: { params: { lang?: string } }) => api<Item[]>(`/items/atuacao${qLang(params.lang)}`);
@@ -52,12 +53,13 @@ function Trabalho({ a }: { a: Item }) {
 
 export default function Atuacao({ loaderData }: { loaderData: Item[] }) {
   const { t } = useT();
+  const sec = useSecao("atuacao");
   const { atuacao } = useSite();
   const areas = loaderData.filter((i) => i.tipo === "area");
   const trabalho = loaderData.filter((i) => i.tipo === "trabalho");
   return (
     <>
-      <Titulo texto={atuacao?.lead || t.atuacaoTexto}>{atuacao?.title || t.atuacao}</Titulo>
+      <Titulo texto={sec.texto(atuacao?.lead || t.atuacaoTexto)}>{sec.nome(atuacao?.title || t.atuacao)}</Titulo>
       <div className="container-site grid gap-20 pb-16">
         {atuacao?.body && (
           <Reveal>

@@ -4,7 +4,7 @@ import type { Route } from "./+types/materia";
 import { api, ApiError, fmtData, mediaUrl, qLang, tituloSite, type Post } from "../api";
 import { useT } from "../i18n";
 import { nomesTema } from "../temas";
-import { COR_TEMA } from "../components/tema";
+import { corDaCategoria, useCategorias } from "../components/tema";
 import { Emblema } from "../components/identidade";
 import { Markdown } from "../markdown";
 import { Reacoes } from "../components/reacoes";
@@ -48,7 +48,8 @@ function Progresso() {
 
 export default function Materia({ loaderData: p }: Route.ComponentProps) {
   const { t, to, locale, lang } = useT();
-  const tema = nomesTema(p.tema, p.subtema, lang);
+  const categorias = useCategorias();
+  const tema = nomesTema(categorias, p.tema, p.subtema, lang);
   return (
     <article className="pb-10">
       <Progresso />
@@ -60,7 +61,7 @@ export default function Materia({ loaderData: p }: Route.ComponentProps) {
           <time dateTime={p.publishedAt ?? undefined} className="rounded-full bg-lima px-3 py-1 text-terra-escura">
             {fmtData(p.publishedAt, undefined, locale)}
           </time>
-          {tema && p.tema && <span className={`rounded-full px-3 py-1 ${COR_TEMA[p.tema] ?? "bg-mar-escuro text-papel"}`}>{tema.tema}</span>}
+          {tema && p.tema && <span className={`rounded-full px-3 py-1 ${corDaCategoria(categorias, p.tema)}`}>{tema.tema}</span>}
           {tema?.subtema && <span className="rounded-full border border-mar/40 px-3 py-1 text-mar-escuro">{tema.subtema}</span>}
         </p>
         <h1
