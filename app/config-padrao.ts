@@ -1,6 +1,5 @@
 /** Configuração de um cliente novo (sem dependência do validador, para o site também usar como reserva). */
 import type { Config } from "../worker/config";
-import { SECOES_PADRAO } from "./secoes";
 
 /** Cliente novo: paleta sóbria (texto com contraste AA), fontes do sistema, sem mascote. */
 export const CONFIG_PADRAO: Config = {
@@ -26,5 +25,6 @@ export const CONFIG_PADRAO: Config = {
   idiomas: { ativos: ["en", "it", "es"] },
   email: { smtpHost: "", smtpUser: "", avisoPara: "" },
   categorias: { lista: [] },
-  secoes: SECOES_PADRAO,
+  // Cliente novo: só a página inicial; as páginas criadas entram pelo painel (Aparência → Menus).
+  menus: { principal: [{ tipo: "inicio", ref: "", rotulo: { pt: "", en: "", it: "", es: "" }, filhos: [] }], rodape: [] },
 };

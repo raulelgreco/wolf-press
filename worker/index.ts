@@ -1,3 +1,4 @@
+import { disposicao, MAX_ARQUIVO_BYTES, tipoDoArquivo } from "./arquivo";
 import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { z } from "zod";
@@ -10,11 +11,11 @@ import { aplicar, invalidar, pendentes, rodarPendentes, traduzirTudo, type Kind 
 import { resumirETraduzir, resumosPendentes } from "./resumo";
 import { enviarSmtp, montarMensagem } from "./email";
 import { paginaComSeo, robots, sitemap } from "./seo";
-import { secaoAtiva } from "../app/secoes";
 import { ESQUEMAS, lerConfig, type ChaveConfig, type Config, dadosSmtp } from "./config";
 import { isbot } from "isbot";
 import { aparelhoDe, caminhoValido, curtidasPublicas, diaBrasil, origemDe } from "./estatisticas";
-import { ContactInput, NOME_ASSUNTO, ItemInput, KINDS, LoginInput, PageInput, PostInput, type Kind, type PageKey, AuthorInput } from "./schemas";
+import { ContactInput, NOME_ASSUNTO, ItemInput, KINDS, LoginInput, PageInput, PaginaInput, PostInput, type Kind, type PageKey, AuthorInput } from "./schemas";
+import { PAGINA_DO_KIND, tipoDe } from "../app/tipos";
 
 type AppEnv = { Bindings: Env };
 type Ctx = Context<AppEnv>;
@@ -99,8 +100,8 @@ const post = (r: PostRow) => ({
   authorId: r.author_id ?? null,
   autor: r.autor_id ? { id: r.autor_id, nome: r.autor_nome ?? "", foto: r.autor_foto ?? null } : null,
 });
-type ItemRow = Omit<z.infer<typeof ItemInput>, "published" | "seo"> & { id: string; kind: Kind; published: number; seo: string };
-const item = (r: ItemRow) => ({ ...r, published: r.published === 1, seo: lerSeo(r.seo) });
+type ItemRow = Omit<z.infer<typeof ItemInput>, "published" | "seo" | "extra"> & { id: string; kind: Kind; pagina_id: string | null; published: number; seo: string; extra: string };
+const item = (r: ItemRow) => ({ ...r, published: r.published === 1, seo: lerSeo(r.seo), extra: JSON.parse(r.extra || "{}") as z.infer<typeof ItemInput>["extra"] });
 
 async function page(db: D1Database, key: PageKey) {
   const r = await db.prepare("SELECT data FROM pages WHERE key = ?").bind(key).first<{ data: string }>();
@@ -154,14 +155,17 @@ app.get("/geo", (c) => {
 
 app.get("/site", async (c) => {
   const keys = ["site", "sobre", "contato", "privacidade", "atuacao"] as const;
-  const paginas = await Promise.all(keys.map(async (k) => ({ k, ...((await page(c.env.DB, k)) as object) })));
+  const antigas = await Promise.all(keys.map(async (k) => ({ k, ...((await page(c.env.DB, k)) as object) })));
   const [[site, sobre, contato, privacidade, atuacao], cfg] = await Promise.all([
-    aplicar(c.env.DB, "page", c.req.query("lang"), paginas, (p) => p.k),
+    aplicar(c.env.DB, "page", c.req.query("lang"), antigas, (p) => p.k),
     lerConfig(c.env.DB),
   ]);
   // O e-mail (servidor e destino dos avisos) nunca vai ao público.
   const { email: _, ...config } = cfg;
-  return c.json({ site, sobre, contato, privacidade, atuacao, config });
+  // Páginas publicadas (para o menu): só o que o site precisa para montar links.
+  const { results: pags } = await c.env.DB.prepare("SELECT id, slug, title, tipo FROM paginas WHERE published = 1 ORDER BY title").all<{ id: string; slug: string; title: string; tipo: string }>();
+  const paginas = await aplicar(c.env.DB, "pagina", c.req.query("lang"), pags, (p) => p.id);
+  return c.json({ site, sobre, contato, privacidade, atuacao, config, paginas });
 });
 
 app.get("/posts", async (c) => {
@@ -170,12 +174,15 @@ app.get("/posts", async (c) => {
   // Busca simples no título e no resumo (o % e o _ digitados valem como texto).
   const q = (c.req.query("q") ?? "").trim().slice(0, 80);
   const like = `%${q.replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
+  // Só estas categorias (lista separada por vírgula), para páginas de notícias e páginas de categoria.
+  const temas = (c.req.query("tema") ?? "").split(",").filter(Boolean).slice(0, 30);
   const { results } = await c.env.DB.prepare(
     `SELECT id, slug, title, excerpt, '' AS body, cover, published, published_at, updated_at, tema, subtema, resumo_ia FROM posts
-     WHERE published = 1 AND published_at <= ? ${q ? "AND (title LIKE ?4 ESCAPE '\\' OR excerpt LIKE ?4 ESCAPE '\\')" : ""}
+     WHERE published = 1 AND published_at <= ?1 AND (?4 IS NULL OR title LIKE ?4 ESCAPE '\\' OR excerpt LIKE ?4 ESCAPE '\\')
+       AND (?5 = '[]' OR tema IN (SELECT value FROM json_each(?5)))
      ORDER BY published_at DESC LIMIT ?2 OFFSET ?3`,
   )
-    .bind(now(), limit + 1, offset, ...(q ? [like] : []))
+    .bind(now(), limit + 1, offset, q ? like : null, JSON.stringify(temas))
     .all<PostRow>();
   const lista = await aplicar(c.env.DB, "post", c.req.query("lang"), results.slice(0, limit), (r) => r.id);
   return c.json({ posts: lista.map(post), more: results.length > limit });
@@ -248,9 +255,9 @@ app.get("/items/:kind", async (c) => {
 app.get("/media/:id", async (c) => {
   const id = c.req.param("id");
   if (!/^[0-9a-f-]{36}$/.test(id)) return fail(c, 404, "Imagem não encontrada");
-  const meta = await c.env.DB.prepare("SELECT mime, bytes FROM media WHERE id = ?")
+  const meta = await c.env.DB.prepare("SELECT mime, bytes, name FROM media WHERE id = ?")
     .bind(id)
-    .first<{ mime: string; bytes: number }>();
+    .first<{ mime: string; bytes: number; name: string | null }>();
   const obj = meta ? await c.env.MEDIA.get(id) : null;
   if (!meta || !obj) return fail(c, 404, "Imagem não encontrada");
   return new Response(obj.body, {
@@ -260,6 +267,8 @@ app.get("/media/:id", async (c) => {
       "cache-control": "public, max-age=31536000, immutable",
       "x-content-type-options": "nosniff",
       "content-security-policy": "default-src 'none'",
+      // Arquivo que não é imagem nunca abre como página: sempre baixa.
+      ...(meta.mime.startsWith("image/") ? {} : { "content-disposition": disposicao(meta.name ?? "") }),
     },
   });
 });
@@ -267,7 +276,7 @@ app.get("/media/:id", async (c) => {
 app.post("/contact", async (c) => {
   const data = await body(c, ContactInput);
   if (data instanceof Response) return data;
-  if (!secaoAtiva((await lerConfig(c.env.DB)).secoes, "contato")) return fail(c, 404, "Formulário desligado");
+  if (!(await c.env.DB.prepare("SELECT 1 FROM paginas WHERE tipo = 'contato' AND published = 1").first())) return fail(c, 404, "Formulário desligado");
   if (await limited(c, "contact", 5, 60 * 60_000)) return fail(c, 429, "Muitas mensagens seguidas. Tente mais tarde.");
   if (data.website) return c.json({ ok: true }); // robô: finge que deu certo
   await c.env.DB.prepare("INSERT INTO messages (id, name, email, subject, body, created_at) VALUES (?, ?, ?, ?, ?, ?)")
@@ -368,7 +377,7 @@ async function guardarRevisao(db: D1Database, kind: TKind, ref: string) {
     kind === "page"
       ? await db.prepare("SELECT data FROM pages WHERE key = ?").bind(ref).first<{ data: string }>().then((r) => r?.data)
       : await db
-          .prepare(`SELECT * FROM ${kind === "post" ? "posts" : "items"} WHERE id = ?`)
+          .prepare(`SELECT * FROM ${kind === "post" ? "posts" : kind === "pagina" ? "paginas" : "items"} WHERE id = ?`)
           .bind(ref)
           .first()
           .then((r) => (r ? JSON.stringify(r) : undefined));
@@ -503,13 +512,15 @@ app.post("/admin/posts/lote", async (c) => {
 });
 
 // ---------- lixeira ----------
-const TABELA = { post: "posts", item: "items" } as const;
-/** Move a linha inteira para a lixeira (30 dias) e tira do site. */
-async function paraLixeira(db: D1Database, kind: "post" | "item", id: string) {
+const TABELA = { post: "posts", item: "items", pagina: "paginas" } as const;
+/** Move a linha inteira para a lixeira (30 dias) e tira do site. Página leva junto os itens dela (em _itens). */
+async function paraLixeira(db: D1Database, kind: "post" | "item" | "pagina", id: string) {
   const row = await db.prepare(`SELECT * FROM ${TABELA[kind]} WHERE id = ?`).bind(id).first();
   if (!row) return false;
+  const itens = kind === "pagina" ? (await db.prepare("SELECT * FROM items WHERE pagina_id = ?").bind(id).all()).results : [];
   await db.batch([
-    db.prepare("INSERT OR REPLACE INTO trash (id, kind, data, deleted_at) VALUES (?, ?, ?, ?)").bind(id, kind, JSON.stringify(row), now()),
+    db.prepare("INSERT OR REPLACE INTO trash (id, kind, data, deleted_at) VALUES (?, ?, ?, ?)").bind(id, kind, JSON.stringify(kind === "pagina" ? { ...row, _itens: itens } : row), now()),
+    ...(kind === "pagina" ? [db.prepare("DELETE FROM items WHERE pagina_id = ?").bind(id)] : []),
     db.prepare(`DELETE FROM ${TABELA[kind]} WHERE id = ?`).bind(id),
     db.prepare("DELETE FROM translations WHERE kind = ? AND ref = ?").bind(kind, id),
   ]);
@@ -521,23 +532,41 @@ app.get("/admin/trash", async (c) => {
   ).all();
   return c.json(results);
 });
+/** INSERTs dos itens de uma página que volta da lixeira (só colunas que existem hoje). */
+async function linhasDeItens(db: D1Database, itens: Record<string, unknown>[]) {
+  if (!itens.length) return [];
+  const { results: cols } = await db.prepare("PRAGMA table_info(items)").all<{ name: string }>();
+  return itens.map((r) => {
+    const nomes = cols.map((x) => x.name).filter((n) => n in r);
+    return db.prepare(`INSERT OR REPLACE INTO items (${nomes.join(",")}) VALUES (${nomes.map(() => "?").join(",")})`).bind(...nomes.map((n) => r[n] as string | number | null));
+  });
+}
 app.post("/admin/trash/:id/restaurar", async (c) => {
   const db = c.env.DB;
-  const t = await db.prepare("SELECT kind, data FROM trash WHERE id = ?").bind(c.req.param("id")).first<{ kind: "post" | "item"; data: string }>();
+  const t = await db.prepare("SELECT kind, data FROM trash WHERE id = ?").bind(c.req.param("id")).first<{ kind: "post" | "item" | "pagina"; data: string }>();
   if (!t) return fail(c, 404, "Não está na lixeira");
-  const row = JSON.parse(t.data) as Record<string, unknown>;
+  const { _itens, ...row } = JSON.parse(t.data) as Record<string, unknown> & { _itens?: Record<string, unknown>[] };
   // Só colunas que existem hoje na tabela (o JSON veio do próprio banco, mas a tabela pode ter mudado).
   const { results: cols } = await db.prepare(`PRAGMA table_info(${TABELA[t.kind]})`).all<{ name: string }>();
   const nomes = cols.map((x) => x.name).filter((n) => n in row);
   if (t.kind === "post") {
     const taken = await db.prepare("SELECT 1 FROM posts WHERE slug = ?").bind(row.slug as string).first();
     if (taken) return fail(c, 409, "Já existe outra matéria com esse endereço. Mude o endereço dela antes de restaurar.");
+  } else if (t.kind === "pagina") {
+    const taken = await db.prepare("SELECT 1 FROM paginas WHERE slug = ?").bind(row.slug as string).first();
+    if (taken) return fail(c, 409, "Já existe outra página com esse endereço. Mude o endereço dela antes de restaurar.");
   } else if (row.slug) {
-    const taken = await db.prepare("SELECT 1 FROM items WHERE kind = ? AND slug = ?").bind(row.kind as string, row.slug as string).first();
+    // Endereço de item é único dentro da página dona (itens antigos sem página: pelo kind).
+    const taken = row.pagina_id
+      ? await db.prepare("SELECT 1 FROM items WHERE pagina_id = ? AND slug = ?").bind(row.pagina_id as string, row.slug as string).first()
+      : await db.prepare("SELECT 1 FROM items WHERE kind = ? AND slug = ?").bind(row.kind as string, row.slug as string).first();
     if (taken) return fail(c, 409, "Já existe outro item com esse endereço. Mude o endereço dele antes de restaurar.");
   }
   await db.batch([
     db.prepare(`INSERT INTO ${TABELA[t.kind]} (${nomes.join(",")}) VALUES (${nomes.map(() => "?").join(",")})`).bind(...nomes.map((n) => row[n] as string | number | null)),
+    ...(await linhasDeItens(db, _itens ?? [])),
+    // Página que volta ocupa o endereço dela: um redirecionamento antigo ali a esconderia.
+    ...(t.kind === "pagina" ? [db.prepare("DELETE FROM redirecionamentos WHERE de = ?").bind(`/${row.slug as string}`)] : []),
     db.prepare("DELETE FROM trash WHERE id = ?").bind(c.req.param("id")),
   ]);
   c.executionCtx.waitUntil(traduzirTudo(c.env, t.kind, c.req.param("id")).catch((e) => console.error(e)));
@@ -579,9 +608,9 @@ async function saveItem(c: Ctx, kind: string, id: string | null) {
   }
   const newId = crypto.randomUUID();
   await c.env.DB.prepare(
-    "INSERT INTO items (title, subtitle, place, date, url, image, body, sort, published, updated_at, slug, seo, tipo, id, kind, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+    "INSERT INTO items (title, subtitle, place, date, url, image, body, sort, published, updated_at, slug, seo, tipo, id, kind, created_at, pagina_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
   )
-    .bind(...args, newId, kind, now())
+    .bind(...args, newId, kind, now(), PAGINA_DO_KIND[kind as Kind])
     .run();
   await retraduzir(c, "item", newId);
   return c.json({ id: newId }, 201);
@@ -591,6 +620,152 @@ app.put("/admin/items/:kind/:id", (c) => saveItem(c, c.req.param("kind"), c.req.
 app.delete("/admin/items/:kind/:id", async (c) => {
   await paraLixeira(c.env.DB, "item", c.req.param("id"));
   return c.json({ ok: true });
+});
+
+// ---------- Páginas (B4): só a inicial é fixa; as outras têm tipo (app/tipos.ts) e, conforme o tipo, itens ----------
+type PaginaRow = { id: string; slug: string; tipo: string; modelo: string; title: string; lead: string; body: string; foto: string | null; opcoes: string; seo: string; published: number; created_at: string; updated_at: string };
+const pagina = (r: PaginaRow) => ({ ...r, published: r.published === 1, opcoes: JSON.parse(r.opcoes || "{}") as Record<string, unknown>, seo: lerSeo(r.seo) });
+const ORDEM_ITENS = "ORDER BY sort DESC, date DESC, created_at DESC";
+
+/** Página traduzida (o "fim" traduzido volta para opcoes.fim). */
+async function paginaTraduzida(db: D1Database, lang: string | undefined, r: PaginaRow) {
+  const p = pagina(r);
+  const [t] = await aplicar(db, "pagina", lang, [{ ...p, fim: (p.opcoes.fim as string) ?? "" }], (x) => x.id);
+  const { fim, ...resto } = t!;
+  return { ...resto, opcoes: { ...p.opcoes, ...(fim ? { fim } : {}) } };
+}
+
+app.get("/paginas/:slug", async (c) => {
+  const db = c.env.DB;
+  const r = await db.prepare("SELECT * FROM paginas WHERE slug = ? AND published = 1").bind(c.req.param("slug")).first<PaginaRow>();
+  if (!r) return fail(c, 404, "Página não encontrada");
+  const { results } = await db.prepare(`SELECT * FROM items WHERE pagina_id = ? AND published = 1 ${ORDEM_ITENS}`).bind(r.id).all<ItemRow>();
+  const lang = c.req.query("lang");
+  // Arquivos para baixar dos itens (repositório): nome, tipo e tamanho, para a lista mostrar sem abrir cada um.
+  const ids = results.map((i) => (JSON.parse(i.extra || "{}") as { arquivo?: string }).arquivo).filter((x): x is string => !!x);
+  const arquivos = ids.length
+    ? Object.fromEntries(
+        (await db.prepare(`SELECT id, name, mime, bytes FROM media WHERE id IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(ids)).all<{ id: string; name: string; mime: string; bytes: number }>()).results.map(
+          ({ id, ...m }) => [id, m],
+        ),
+      )
+    : {};
+  return c.json({ pagina: await paginaTraduzida(db, lang, r), itens: (await aplicar(db, "item", lang, results, (x) => x.id)).map(item), arquivos });
+});
+app.get("/paginas/:slug/:item", async (c) => {
+  const db = c.env.DB;
+  const r = await db.prepare("SELECT * FROM paginas WHERE slug = ? AND published = 1").bind(c.req.param("slug")).first<PaginaRow>();
+  const tipo = r && tipoDe(r.tipo);
+  if (!r || !tipo || !tipo.itens || !tipo.itens.paginaPropria) return fail(c, 404, "Página não encontrada");
+  const it = await db
+    .prepare("SELECT * FROM items WHERE pagina_id = ?1 AND published = 1 AND (slug = ?2 OR id = ?2)")
+    .bind(r.id, c.req.param("item"))
+    .first<ItemRow>();
+  if (!it) return fail(c, 404, "Item não encontrado");
+  const lang = c.req.query("lang");
+  const [t] = await aplicar(db, "item", lang, [it], (x) => x.id);
+  return c.json({ pagina: await paginaTraduzida(db, lang, r), item: item(t!) });
+});
+
+/** Destino de um endereço antigo: exato ou pelo primeiro trecho (/antigo/item → /novo/item). */
+export async function destinoRedirecionamento(db: D1Database, caminho: string): Promise<string | null> {
+  const exato = await db.prepare("SELECT para FROM redirecionamentos WHERE de = ?").bind(caminho).first<{ para: string }>();
+  if (exato) return exato.para;
+  const m = caminho.match(/^(\/[^/]+)(\/.+)$/);
+  if (!m) return null;
+  const pai = await db.prepare("SELECT para FROM redirecionamentos WHERE de = ?").bind(m[1]).first<{ para: string }>();
+  return pai ? pai.para + m[2] : null;
+}
+app.get("/redirecionamento", async (c) => c.json({ para: await destinoRedirecionamento(c.env.DB, c.req.query("de") ?? "") }));
+
+app.get("/admin/paginas", async (c) => {
+  const { results } = await c.env.DB.prepare(
+    "SELECT p.*, (SELECT count(*) FROM items i WHERE i.pagina_id = p.id) AS itens FROM paginas p ORDER BY p.title COLLATE NOCASE",
+  ).all<PaginaRow & { itens: number }>();
+  return c.json(results.map((r) => ({ ...pagina(r), itens: r.itens })));
+});
+app.get("/admin/paginas/:id", async (c) => {
+  const r = await c.env.DB.prepare("SELECT * FROM paginas WHERE id = ?").bind(c.req.param("id")).first<PaginaRow>();
+  return r ? c.json(pagina(r)) : fail(c, 404, "Página não encontrada");
+});
+async function salvarPagina(c: Ctx, id: string | null) {
+  const d = await body(c, PaginaInput);
+  if (d instanceof Response) return d;
+  const db = c.env.DB;
+  const tipo = tipoDe(d.tipo);
+  if (!tipo) return fail(c, 400, "Confira os campos destacados", { tipo: "Tipo de página desconhecido" });
+  if (!tipo.modelos.some((m) => m.id === d.modelo)) return fail(c, 400, "Confira os campos destacados", { modelo: "Modelo desconhecido para este tipo" });
+  const old = id ? await db.prepare("SELECT slug, tipo FROM paginas WHERE id = ?").bind(id).first<{ slug: string; tipo: string }>() : null;
+  if (id && !old) return fail(c, 404, "Página não encontrada");
+  if (old && old.tipo !== d.tipo) return fail(c, 400, "Confira os campos destacados", { tipo: "O tipo de uma página não muda depois de criada" });
+  if (await db.prepare("SELECT 1 FROM paginas WHERE slug = ? AND id != ?").bind(d.slug, id ?? "").first())
+    return fail(c, 409, "Já existe uma página com esse endereço", { slug: "Endereço já usado" });
+  const args = [d.slug, d.tipo, d.modelo, d.title, d.lead, d.body, d.foto, JSON.stringify(d.opcoes), JSON.stringify(d.seo), d.published ? 1 : 0, now()];
+  const novo = `/${d.slug}`;
+  // Endereço novo deixa de ser redirecionamento; endereço trocado vira um (e quem apontava para o antigo passa a apontar para o novo).
+  const redir = [db.prepare("DELETE FROM redirecionamentos WHERE de = ?").bind(novo)];
+  if (old && old.slug !== d.slug) {
+    const antigo = `/${old.slug}`;
+    redir.push(
+      db.prepare("UPDATE redirecionamentos SET para = ? WHERE para = ?").bind(novo, antigo),
+      db.prepare("INSERT OR REPLACE INTO redirecionamentos (de, para, created_at) VALUES (?, ?, ?)").bind(antigo, novo, now()),
+    );
+  }
+  const newId = id ?? crypto.randomUUID();
+  if (id) await guardarRevisao(db, "pagina", id);
+  await db.batch([
+    id
+      ? db.prepare("UPDATE paginas SET slug=?, tipo=?, modelo=?, title=?, lead=?, body=?, foto=?, opcoes=?, seo=?, published=?, updated_at=? WHERE id=?").bind(...args, id)
+      : db.prepare("INSERT INTO paginas (slug, tipo, modelo, title, lead, body, foto, opcoes, seo, published, updated_at, id, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)").bind(...args, newId, now()),
+    ...redir,
+  ]);
+  await retraduzir(c, "pagina", newId);
+  return c.json({ id: newId }, id ? 200 : 201);
+}
+app.post("/admin/paginas", (c) => salvarPagina(c, null));
+app.put("/admin/paginas/:id", (c) => salvarPagina(c, c.req.param("id")));
+app.delete("/admin/paginas/:id", async (c) => {
+  return (await paraLixeira(c.env.DB, "pagina", c.req.param("id"))) ? c.json({ ok: true }) : fail(c, 404, "Página não encontrada");
+});
+
+app.get("/admin/paginas/:id/itens", async (c) => {
+  const { results } = await c.env.DB.prepare(`SELECT * FROM items WHERE pagina_id = ? ${ORDEM_ITENS}`).bind(c.req.param("id")).all<ItemRow>();
+  return c.json(results.map(item));
+});
+async function salvarItemDaPagina(c: Ctx, paginaId: string, id: string | null) {
+  const db = c.env.DB;
+  const p = await db.prepare("SELECT tipo FROM paginas WHERE id = ?").bind(paginaId).first<{ tipo: string }>();
+  if (!p || !tipoDe(p.tipo)?.itens) return fail(c, 404, "Página não encontrada");
+  const d = await body(c, ItemInput);
+  if (d instanceof Response) return d;
+  if (d.slug && (await db.prepare("SELECT 1 FROM items WHERE pagina_id = ? AND slug = ? AND id != ?").bind(paginaId, d.slug, id ?? "").first()))
+    return fail(c, 409, "Já existe um item com esse endereço", { slug: "Endereço já usado" });
+  const args = [d.title, d.subtitle, d.place, d.date, d.url, d.image, d.body, d.sort, d.published ? 1 : 0, now(), d.slug, JSON.stringify(d.seo), d.tipo, JSON.stringify(d.extra)];
+  if (id) {
+    await guardarRevisao(db, "item", id);
+    const r = await db
+      .prepare("UPDATE items SET title=?, subtitle=?, place=?, date=?, url=?, image=?, body=?, sort=?, published=?, updated_at=?, slug=?, seo=?, tipo=?, extra=? WHERE id=? AND pagina_id=?")
+      .bind(...args, id, paginaId)
+      .run();
+    if (!r.meta.changes) return fail(c, 404, "Item não encontrado");
+    await retraduzir(c, "item", id);
+    return c.json({ id });
+  }
+  const newId = crypto.randomUUID();
+  // kind antigo nas páginas que vieram das seções, para as telas e a tradução de hoje continuarem iguais.
+  const kind = (Object.entries(PAGINA_DO_KIND).find(([, v]) => v === paginaId)?.[0] as Kind | undefined) ?? "";
+  await db
+    .prepare("INSERT INTO items (title, subtitle, place, date, url, image, body, sort, published, updated_at, slug, seo, tipo, extra, id, kind, pagina_id, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+    .bind(...args, newId, kind, paginaId, now())
+    .run();
+  await retraduzir(c, "item", newId);
+  return c.json({ id: newId }, 201);
+}
+app.post("/admin/paginas/:id/itens", (c) => salvarItemDaPagina(c, c.req.param("id"), null));
+app.put("/admin/paginas/:id/itens/:item", (c) => salvarItemDaPagina(c, c.req.param("id"), c.req.param("item")));
+app.delete("/admin/paginas/:id/itens/:item", async (c) => {
+  const ok = await c.env.DB.prepare("SELECT 1 FROM items WHERE id = ? AND pagina_id = ?").bind(c.req.param("item"), c.req.param("id")).first();
+  return ok && (await paraLixeira(c.env.DB, "item", c.req.param("item"))) ? c.json({ ok: true }) : fail(c, 404, "Item não encontrado");
 });
 
 app.get("/admin/config", async (c) => c.json(await lerConfig(c.env.DB)));
@@ -659,18 +834,28 @@ app.delete("/admin/messages/:id", async (c) => {
 });
 
 app.post("/admin/media", async (c) => {
-  if (Number(c.req.header("content-length") ?? 0) > MAX_IMAGE_BYTES) return fail(c, 413, "Imagem acima de 5 MB");
+  if (Number(c.req.header("content-length") ?? 0) > MAX_ARQUIVO_BYTES) return fail(c, 413, "Arquivo acima de 25 MB");
   const bytes = new Uint8Array(await c.req.arrayBuffer());
-  if (bytes.byteLength > MAX_IMAGE_BYTES) return fail(c, 413, "Imagem acima de 5 MB");
-  const mime = detectImage(bytes);
-  if (!mime) return fail(c, 415, "Envie JPG, PNG, WebP ou AVIF");
-  const id = crypto.randomUUID();
-  // Nome do arquivo (só para achar na biblioteca): vem codificado no cabeçalho, limpo e curto.
+  if (bytes.byteLength > MAX_ARQUIVO_BYTES) return fail(c, 413, "Arquivo acima de 25 MB");
+  // Nome do arquivo (para achar na biblioteca e para o download): vem codificado no cabeçalho, limpo e curto.
   let nome = "";
   try {
     nome = decodeURIComponent(c.req.header("x-nome") ?? "");
   } catch {}
-  nome = nome.replace(/[^\p{L}\p{N} ._()-]/gu, "").slice(0, 120);
+  // Corta o nome sem perder a extensão (ela decide o tipo do arquivo).
+  nome = nome.replace(/[^\p{L}\p{N} ._()º°ª-]/gu, "");
+  const ext = nome.match(/\.[A-Za-z0-9]{2,5}$/)?.[0] ?? "";
+  if (nome.length > 120) nome = nome.slice(0, 120 - ext.length) + ext;
+  // Imagem pelos bytes (até 5 MB); senão, arquivo para baixar pela extensão, conferida pelos bytes.
+  let mime: string | null = detectImage(bytes);
+  if (mime && bytes.byteLength > MAX_IMAGE_BYTES) return fail(c, 413, "Imagem acima de 5 MB");
+  if (!mime) {
+    const a = tipoDoArquivo(nome, bytes);
+    if (a === "desconhecido") return fail(c, 415, "Envie imagem (JPG, PNG, WebP, AVIF) ou arquivo PDF, Word, Excel, PowerPoint, LibreOffice, ZIP, MP3, TXT ou CSV");
+    if (a === "nao-confere") return fail(c, 400, "O conteúdo do arquivo não corresponde à extensão");
+    mime = a.mime;
+  }
+  const id = crypto.randomUUID();
   await c.env.MEDIA.put(id, bytes, { httpMetadata: { contentType: mime } });
   await c.env.DB.prepare("INSERT INTO media (id, mime, bytes, created_at, name) VALUES (?, ?, ?, ?, ?)")
     .bind(id, mime, bytes.byteLength, now(), nome)
@@ -681,7 +866,8 @@ app.post("/admin/media", async (c) => {
 // ---------- biblioteca de imagens ----------
 // Onde cada imagem é usada: capa, texto ou SEO de matérias e itens, páginas fixas e itens na lixeira.
 const USO = `(SELECT count(*) FROM posts WHERE cover = m.id OR instr(body, m.id) OR instr(seo, m.id))
-  + (SELECT count(*) FROM items WHERE image = m.id OR instr(body, m.id) OR instr(seo, m.id))
+  + (SELECT count(*) FROM items WHERE image = m.id OR instr(body, m.id) OR instr(seo, m.id) OR instr(extra, m.id))
+  + (SELECT count(*) FROM paginas WHERE foto = m.id OR instr(body, m.id) OR instr(seo, m.id) OR instr(opcoes, m.id))
   + (SELECT count(*) FROM pages WHERE instr(data, m.id))
   + (SELECT count(*) FROM trash WHERE instr(data, m.id))
   + (SELECT count(*) FROM config WHERE instr(data, m.id))
@@ -719,7 +905,7 @@ app.get("/admin/resumo", async (c) => {
     db.prepare("SELECT id, title, published_at FROM posts WHERE published = 1 AND published_at > ? ORDER BY published_at LIMIT 5").bind(agora),
     db.prepare("SELECT count(*) AS n FROM messages WHERE read = 0"),
     db.prepare("SELECT id, name, body, created_at, read FROM messages ORDER BY created_at DESC LIMIT 5"),
-    db.prepare("SELECT kind, count(*) AS n FROM items GROUP BY kind"),
+    db.prepare("SELECT p.id, p.title, p.tipo, count(i.id) AS n FROM paginas p LEFT JOIN items i ON i.pagina_id = p.id GROUP BY p.id ORDER BY p.title COLLATE NOCASE"),
     db.prepare("SELECT count(*) AS n FROM trash"),
     db.prepare("SELECT count(*) AS n, coalesce(sum(bytes), 0) AS bytes FROM media"),
     db.prepare("SELECT id, title, slug, published_at FROM posts WHERE published = 1 AND published_at <= ? ORDER BY published_at DESC LIMIT 5").bind(agora),
@@ -732,7 +918,7 @@ app.get("/admin/resumo", async (c) => {
     agendadas: agendadas!.results,
     naoLidas: (msgs!.results[0] as { n: number }).n,
     ultimas: ultimas!.results,
-    itens: Object.fromEntries((itens!.results as { kind: string; n: number }[]).map((x) => [x.kind, x.n])),
+    itens: (itens!.results as { id: string; title: string; tipo: string; n: number }[]).filter((x) => tipoDe(x.tipo)?.itens),
     lixeira: (lixeira!.results[0] as { n: number }).n,
     imagens: imagens!.results[0],
     recentes: recentes!.results,
@@ -864,9 +1050,12 @@ async function rotear(req: Request, env: Env, ctx: ExecutionContext, url: URL): 
     const base = env.SITE_URL || url.origin;
     if (url.pathname === "/sitemap.xml") return sitemap(env, base);
     if (url.pathname === "/robots.txt") return robots(base);
-    // A seção Artigos virou Publicações: o endereço antigo continua funcionando.
-    const antigo = url.pathname.match(/^(\/(?:en|it|es))?\/artigos\/?$/);
-    if (antigo) return Response.redirect(`${url.origin}${antigo[1] ?? ""}/publicacoes`, 301);
+    // Endereço que mudou (página renomeada ou /artigos → /publicacoes): leva ao novo, no mesmo idioma.
+    if (!url.pathname.startsWith("/assets/") && url.pathname !== "/") {
+      const [, prefixo = "", resto] = url.pathname.replace(/\/+$/, "").match(/^(\/(?:en|it|es))?(\/.*)$/) ?? [];
+      const para = resto ? await destinoRedirecionamento(env.DB, resto) : null;
+      if (para) return Response.redirect(`${url.origin}${prefixo}${para}${url.search}`, 301);
+    }
     if (url.pathname.startsWith("/assets/")) {
       // Arquivo que não existe (ex.: versão antiga, ou pedido durante a troca de versão) não pode virar a página
       // do site guardada por 1 ano no cache: responde 404 sem cache.

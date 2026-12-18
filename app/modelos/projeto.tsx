@@ -1,32 +1,20 @@
 import { Link } from "react-router";
-import type { Route } from "./+types/projeto";
-import { api, enderecoProjeto, mediaUrl, primeiroParagrafo, qLang, tituloSite, type Item } from "../api";
+import { enderecoItem, mediaUrl, primeiroParagrafo, type Item, type Pagina } from "../api";
 import { useT } from "../i18n";
 import { Markdown } from "../markdown";
 import { Mascote } from "../components/marca";
 import { Reveal } from "../components/reveal";
 
-export async function clientLoader({ params }: Route.ClientLoaderArgs) {
-  const lista = await api<Item[]>(`/items/projeto${qLang(params.lang)}`);
-  const it = lista.find((x) => x.slug === params.slug || x.id === params.slug);
-  if (!it) throw new Response("", { status: 404 });
-  return { it, outros: lista.filter((x) => x.id !== it.id).slice(0, 3) };
-}
-
-export function meta({ loaderData, matches }: Route.MetaArgs) {
-  if (!loaderData) return [{ title: "Projeto" }];
-  return [{ title: tituloSite(loaderData.it.seo?.title || loaderData.it.title, matches) }];
-}
-
 const d = (ms: number) => ({ ["--d" as string]: `${ms}ms` });
 
-export default function Projeto({ loaderData: { it, outros } }: Route.ComponentProps) {
+/** Página de um item de portfólio (modelo "projetos"): capa grande, texto e outros trabalhos. */
+export default function Projeto({ pagina, it, outros }: { pagina: Pagina; it: Item; outros: Item[] }) {
   const { t, to } = useT();
   const { texto: abertura, resto } = primeiroParagrafo(it.body);
   return (
     <article className="pb-16">
       <div className="container-site pt-8 sm:pt-12">
-        <Link to={to("/projetos")} viewTransition className="surgir link text-sm font-medium text-terra/80">
+        <Link to={to(`/${pagina.slug}`)} viewTransition className="surgir link text-sm font-medium text-terra/80">
           {t.todosProjetos}
         </Link>
         {/* Capa: a mesma do cartão, que "voa" até aqui com a transição de página. A proporção 2:1 nunca corta nem estica. */}
@@ -93,7 +81,7 @@ export default function Projeto({ loaderData: { it, outros } }: Route.ComponentP
           <Reveal as="ul" className="mt-6 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
             {outros.map((o) => (
               <li key={o.id}>
-                <Link to={to(enderecoProjeto(o))} viewTransition className="group block transition-transform duration-200 active:scale-[0.99]">
+                <Link to={to(enderecoItem(pagina, o))} viewTransition className="group block transition-transform duration-200 active:scale-[0.99]">
                   <div className="aspect-[2/1] overflow-hidden rounded-2xl bg-creme" style={{ viewTransitionName: `capa-projeto-${o.id}` }}>
                     {o.image && <img src={mediaUrl(o.image)} alt="" loading="lazy" className="size-full object-cover" />}
                   </div>

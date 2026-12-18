@@ -356,55 +356,104 @@ describe("publicações", () => {
   });
 });
 
-describe("seções", () => {
-  type Secoes = { ordem: string[]; itens: Record<string, { ativa: boolean; nome: Record<string, string>; texto: Record<string, string> }> };
-  const ler = async (cookie: string) => ((await (await api("/admin/config", { headers: { cookie } })).json()) as { secoes: Secoes }).secoes;
-  const salvar = (cookie: string, s: Secoes) => api("/admin/config/secoes", { method: "PUT", headers: { cookie }, body: JSON.stringify(s) });
+describe("menus", () => {
+  type Item = { tipo: string; ref: string; rotulo: Record<string, string>; filhos: Item[] };
+  type Menus = { principal: Item[]; rodape: Item[] };
+  const salvar = (cookie: string, m: Menus) => api("/admin/config/menus", { method: "PUT", headers: { cookie }, body: JSON.stringify(m) });
+  const vazio = { pt: "", en: "", it: "", es: "" };
 
-  it("seção desligada: 404 em todos os idiomas e fora do sitemap", async () => {
-    const cookie = await login();
-    const padrao = await ler(cookie);
-    const { id } = (await (await api("/admin/items/projeto", { method: "POST", headers: { cookie }, body: JSON.stringify({ title: "P", slug: "proj-secao" }) })).json()) as { id: string };
-    expect(id).toBeTruthy();
-    const off = structuredClone(padrao);
-    off.itens.palestras!.ativa = false;
-    off.itens.projetos!.ativa = false;
-    expect((await salvar(cookie, off)).status).toBe(200);
-    for (const p of ["/palestras", "/en/palestras", "/projetos", "/projetos/proj-secao"]) expect((await SELF.fetch(`${ORIGIN}${p}`)).status, p).toBe(404);
-    expect((await SELF.fetch(`${ORIGIN}/publicacoes`)).status).toBe(200);
-    const mapa = await (await SELF.fetch(`${ORIGIN}/sitemap.xml`)).text();
-    expect(mapa).not.toContain(`${BASE}/palestras`);
-    expect(mapa).not.toContain(`${BASE}/projetos`);
-    expect(mapa).toContain(`${BASE}/publicacoes`);
-    expect((await salvar(cookie, padrao)).status).toBe(200);
-    expect((await SELF.fetch(`${ORIGIN}/palestras`)).status).toBe(200);
+  it("menu do Raul igual ao de hoje (8 itens, mesmos nomes) e no rodapé também", async () => {
+    const r = (await (await api("/site")).json()) as { config: { menus: Menus }; paginas: { id: string; slug: string }[] };
+    const { itensDoMenu } = await import("../app/menus");
+    const { DICT } = await import("../app/i18n");
+    for (const m of [r.config.menus.principal, r.config.menus.rodape]) {
+      const l = itensDoMenu(m as never, r.paginas as never, [], DICT.pt, "pt");
+      expect(l.map((x) => x.nome)).toEqual(["Início", "Reflexões", "Sobre", "Publicações", "Atuação", "Palestras", "Projetos", "Contato"]);
+      expect(l.map((x) => x.to)).toEqual(["/", "/noticias", "/sobre", "/publicacoes", "/atuacao", "/palestras", "/projetos", "/contato"]);
+    }
   });
 
-  it("nome trocado só em português: título muda em pt, os outros idiomas ficam com o padrão", async () => {
+  it("recusa link javascript:, 3 níveis e mais de 30 itens", async () => {
     const cookie = await login();
-    const padrao = await ler(cookie);
-    const novo = structuredClone(padrao);
-    novo.itens.publicacoes!.nome.pt = "Livros";
-    expect((await salvar(cookie, novo)).status).toBe(200);
-    expect(await (await SELF.fetch(`${ORIGIN}/publicacoes`)).text()).toMatch(/<title data-seo>Livros \|/);
-    expect(await (await SELF.fetch(`${ORIGIN}/en/publicacoes`)).text()).toMatch(/<title data-seo>Publications \|/);
-    await salvar(cookie, padrao);
+    const ok = { principal: [{ tipo: "link", ref: "/busca", rotulo: { ...vazio, pt: "Buscar" }, filhos: [] }], rodape: [] };
+    expect((await salvar(cookie, { ...ok, principal: [{ tipo: "link", ref: "javascript:alert(1)", rotulo: vazio, filhos: [] }] })).status).toBe(400);
+    expect((await salvar(cookie, { ...ok, principal: [{ tipo: "link", ref: "//mal.com", rotulo: vazio, filhos: [] }] })).status).toBe(400);
+    const neto = { tipo: "inicio", ref: "", rotulo: vazio, filhos: [] };
+    const filho = { tipo: "inicio", ref: "", rotulo: vazio, filhos: [neto] };
+    expect((await salvar(cookie, { ...ok, principal: [{ tipo: "inicio", ref: "", rotulo: vazio, filhos: [filho] }] })).status).toBe(400);
+    expect((await salvar(cookie, { ...ok, principal: Array(31).fill(neto) })).status).toBe(400);
+    const antes = ((await (await api("/admin/config", { headers: { cookie } })).json()) as { menus: Menus }).menus;
+    expect((await salvar(cookie, ok)).status).toBe(200);
+    await salvar(cookie, antes);
   });
 
-  it("ordem precisa ter as 8 seções, sem repetir nem inventar; Início e Reflexões não desligam", async () => {
+  it("formulário de contato só funciona com uma página de contato publicada", async () => {
     const cookie = await login();
-    const padrao = await ler(cookie);
-    expect(padrao.ordem).toEqual(["inicio", "noticias", "sobre", "publicacoes", "atuacao", "palestras", "projetos", "contato"]);
-    expect((await salvar(cookie, { ...padrao, ordem: padrao.ordem.slice(0, 7) })).status).toBe(400);
-    expect((await salvar(cookie, { ...padrao, ordem: [...padrao.ordem.slice(0, 7), "inicio"] })).status).toBe(400);
-    expect((await salvar(cookie, { ...padrao, ordem: [...padrao.ordem.slice(0, 7), "loja"] })).status).toBe(400);
-    const sem = structuredClone(padrao);
-    sem.itens.noticias!.ativa = false;
-    sem.itens.contato!.ativa = false;
-    expect((await salvar(cookie, sem)).status).toBe(200);
-    expect((await SELF.fetch(`${ORIGIN}/noticias`)).status).toBe(200);
+    const id = "00000000-0000-4000-8000-000000000107";
+    const p = (await (await api(`/admin/paginas/${id}`, { headers: { cookie } })).json()) as Record<string, unknown>;
+    const put = (published: boolean) => api(`/admin/paginas/${id}`, { method: "PUT", headers: { cookie }, body: JSON.stringify({ ...p, published }) });
+    await put(false);
     const r = await api("/contact", { method: "POST", body: JSON.stringify({ name: "Ana", email: "ana@x.com", subject: "palestra", body: "Olá, tudo bem?" }) });
     expect(r.status).toBe(404);
-    await salvar(cookie, padrao);
+    await put(true);
+  });
+});
+
+describe("páginas criadas (B4)", () => {
+  const pagina = (cookie: string, d: Record<string, unknown>, id?: string) =>
+    api(id ? `/admin/paginas/${id}` : "/admin/paginas", { method: id ? "PUT" : "POST", headers: { cookie }, body: JSON.stringify(d) });
+  const base = { tipo: "repositorio", modelo: "lista", title: "Material das aulas", published: true };
+
+  it("página criada tem título, existe nos idiomas ligados e sai do ar como rascunho", async () => {
+    const cookie = await login();
+    const { id } = (await (await pagina(cookie, { ...base, slug: "aulas" })).json()) as { id: string };
+    const html = await (await SELF.fetch(`${ORIGIN}/aulas`)).text();
+    expect(html).toMatch(/<title data-seo>Material das aulas \|/);
+    expect((await SELF.fetch(`${ORIGIN}/en/aulas`)).status).toBe(200);
+    expect(await (await SELF.fetch(`${ORIGIN}/sitemap.xml`)).text()).toContain(`${BASE}/aulas`);
+    await pagina(cookie, { ...base, slug: "aulas", published: false }, id);
+    expect((await SELF.fetch(`${ORIGIN}/aulas`)).status).toBe(404);
+    expect(await (await SELF.fetch(`${ORIGIN}/sitemap.xml`)).text()).not.toContain(`${BASE}/aulas`);
+  });
+
+  it("endereço trocado: o antigo leva ao novo (301), também em outro idioma e nos itens", async () => {
+    const cookie = await login();
+    const { id } = (await (await pagina(cookie, { ...base, slug: "velho-end" })).json()) as { id: string };
+    await pagina(cookie, { ...base, slug: "novo-end" }, id);
+    for (const [de, para] of [["/velho-end", "/novo-end"], ["/en/velho-end", "/en/novo-end"], ["/velho-end/x", "/novo-end/x"]]) {
+      const r = await SELF.fetch(`${ORIGIN}${de}`, { redirect: "manual" });
+      expect(r.status, de).toBe(301);
+      expect(new URL(r.headers.get("location")!).pathname).toBe(para);
+    }
+  });
+
+  it("tipos novos: página de cada tipo com título; item de produto tem página própria, foto de galeria não", async () => {
+    const cookie = await login();
+    const criar = async (tipo: string, modelo: string, slug: string, title: string) =>
+      ((await (await pagina(cookie, { tipo, modelo, slug, title, published: true })).json()) as { id: string }).id;
+    const ids: Record<string, string> = {};
+    for (const [tipo, modelo] of [["portfolio", "mosaico"], ["galeria", "grade"], ["produtos", "grade"], ["repositorio", "lista"], ["texto", "simples"]] as const) {
+      ids[tipo] = await criar(tipo, modelo!, `t-${tipo}`, `Título ${tipo}`);
+      expect(await (await SELF.fetch(`${ORIGIN}/t-${tipo}`)).text(), tipo).toMatch(new RegExp(`<title data-seo>Título ${tipo} \\|`));
+    }
+    const item = (pid: string, d: Record<string, unknown>) =>
+      api(`/admin/paginas/${pid}/itens`, { method: "POST", headers: { cookie }, body: JSON.stringify({ published: true, ...d }) });
+    expect((await item(ids.produtos!, { title: "Caneca", slug: "caneca", extra: { preco: "R$ 30", botao: { rotulo: "Comprar", link: "5544999998888" } } })).status).toBe(201);
+    expect(await (await SELF.fetch(`${ORIGIN}/t-produtos/caneca`)).text()).toMatch(/<title data-seo>Caneca \|/);
+    expect((await item(ids.galeria!, { title: "Foto", slug: "foto" })).status).toBe(201);
+    expect((await SELF.fetch(`${ORIGIN}/t-galeria/foto`)).status).toBe(404);
+    // Repositório: a página pública traz nome, tipo e tamanho do arquivo de cada item.
+    const up = await SELF.fetch(`${ORIGIN}/api/admin/media`, { method: "POST", headers: { cookie, origin: ORIGIN, "x-nome": "aula.pdf" }, body: "%PDF-1.4 x" });
+    const { id: arq } = (await up.json()) as { id: string };
+    await item(ids.repositorio!, { title: "Aula 1", extra: { arquivo: arq, categoria: "Física" } });
+    const r = (await (await api("/paginas/t-repositorio")).json()) as { arquivos: Record<string, { name: string; mime: string; bytes: number }> };
+    expect(r.arquivos[arq]).toEqual({ name: "aula.pdf", mime: "application/pdf", bytes: 10 });
+  });
+
+  it("páginas de categoria e endereços que não existem", async () => {
+    expect(await (await SELF.fetch(`${ORIGIN}/categorias/filosofia`)).text()).toMatch(/<title data-seo>Filosofia \|/);
+    expect(await (await SELF.fetch(`${ORIGIN}/en/categorias/filosofia`)).text()).toMatch(/<title data-seo>Philosophy \|/);
+    for (const p of ["/categorias/culinaria", "/nada-aqui", "/palestras/um-item", "/projetos/nao-existe", "/pt/sobre"]) expect((await SELF.fetch(`${ORIGIN}${p}`)).status, p).toBe(404);
+    expect((await SELF.fetch(`${ORIGIN}/sobre`)).status).toBe(200);
   });
 });

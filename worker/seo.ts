@@ -10,18 +10,10 @@ type Lang = (typeof LANGS)[number];
 const LOCALE: Record<Lang, string> = { pt: "pt-BR", en: "en-US", it: "it-IT", es: "es-ES" };
 const OG_LOCALE: Record<Lang, string> = { pt: "pt_BR", en: "en_US", it: "it_IT", es: "es_ES" };
 import { estiloDaAparencia, lerConfig, type Config } from "./config";
-import { secaoAtiva, secaoDoCaminho } from "../app/secoes";
+import { tipoDe } from "../app/tipos";
 const comLang = (lang: Lang, path: string) => (lang === "pt" ? path : `/${lang}${path === "/" ? "" : path}`);
 
-// Nomes das seções (iguais aos do menu do site, app/i18n.ts).
-const SECOES: Record<string, Record<Lang, string>> = {
-  noticias: { pt: "Reflexões", en: "Reflections", it: "Riflessioni", es: "Reflexiones" },
-  publicacoes: { pt: "Publicações", en: "Publications", it: "Pubblicazioni", es: "Publicaciones" },
-  atuacao: { pt: "Atuação", en: "Experience", it: "Attività", es: "Trayectoria" },
-  palestras: { pt: "Palestras", en: "Talks", it: "Conferenze", es: "Charlas" },
-  projetos: { pt: "Projetos", en: "Projects", it: "Progetti", es: "Proyectos" },
-  busca: { pt: "Busca", en: "Search", it: "Ricerca", es: "Búsqueda" },
-};
+const BUSCA: Record<Lang, string> = { pt: "Busca", en: "Search", it: "Ricerca", es: "Búsqueda" };
 
 type Seo = { title?: string; description?: string; image?: string | null; noindex?: boolean };
 type SiteSeo = { image?: string | null; google?: string; bing?: string; secoes?: Record<string, string> };
@@ -73,7 +65,7 @@ async function site(db: D1Database, lang: Lang): Promise<Site> {
 }
 
 /** O que vai no <head> de cada endereço. */
-export async function metaDaRota(db: D1Database, base: string, lang: Lang, resto: string, s: Site, secoes: Config["secoes"]): Promise<Meta> {
+export async function metaDaRota(db: D1Database, base: string, lang: Lang, resto: string, s: Site, cfg: Config): Promise<Meta> {
   const ss = s.seo ?? {};
   const padrao = ss.secoes?.inicio || s.intro || s.tagline;
   // O site é do autor padrão (Person nos dados estruturados).
@@ -104,23 +96,12 @@ export async function metaDaRota(db: D1Database, base: string, lang: Lang, resto
       jsonld: [{ "@type": "WebSite", name: s.name, url: base, inLanguage: LOCALE[lang], author: pessoa }, pessoa],
     });
 
-  const secao = resto.slice(1);
-  if (SECOES[secao])
-    return m({ title: titulo((secoes.itens as Record<string, { nome: Record<Lang, string> } | undefined>)[secao]?.nome[lang] || SECOES[secao]![lang]), description: ss.secoes?.[secao === "publicacoes" ? "artigos" : secao] || padrao, noindex: secao === "busca" });
+  if (resto === "/busca") return m({ title: titulo(BUSCA[lang]), noindex: true });
 
-  if (resto === "/sobre" || resto === "/contato" || resto === "/privacidade") {
-    const key = resto.slice(1);
-    const r = await db.prepare("SELECT data FROM pages WHERE key = ?").bind(key).first<{ data: string }>();
-    const p = { k: key, ...json(r?.data) } as { k: string; title?: string; lead?: string; body?: string; photo?: string | null; seo?: Seo };
-    const [t] = await aplicar(db, "page", lang, [p], (x) => x.k);
-    const pg = t ?? p;
-    return comSeo(pg.seo ?? {}, {
-      title: titulo(pg.title || key),
-      description: resumir(pg.lead || pg.body || ""),
-      image: pg.photo ?? null,
-      type: key === "sobre" ? "profile" : "website",
-      jsonld: key === "sobre" ? [{ "@type": "ProfilePage", mainEntity: { ...pessoa, description: resumir(pg.lead || pg.body || "", 300) } }] : [],
-    });
+  const categoria = resto.match(/^\/categorias\/([a-z0-9-]+)$/);
+  if (categoria) {
+    const c = cfg.categorias.lista.find((x) => x.chave === categoria[1]);
+    return c ? m({ title: titulo(c.nomes[lang] || c.nomes.pt) }) : m({ status: 404, title: titulo("404"), noindex: true });
   }
 
   const materia = resto.match(/^\/materias\/([a-z0-9-]+)$/);
@@ -166,11 +147,25 @@ export async function metaDaRota(db: D1Database, base: string, lang: Lang, resto
     });
   }
 
-  const projeto = resto.match(/^\/projetos\/([A-Za-z0-9-]+)$/);
-  if (projeto) {
+  // Páginas criadas no painel (/<página>) e itens com página própria (/<página>/<item>).
+  const pg = resto.match(/^\/([a-z0-9-]+)(?:\/([A-Za-z0-9-]+))?$/);
+  const row = pg && (await db.prepare("SELECT * FROM paginas WHERE slug = ? AND published = 1").bind(pg[1]).first<Record<string, string>>());
+  if (row && !pg![2]) {
+    const [t = row] = await aplicar(db, "pagina", lang, [row], (x) => x.id!);
+    const sobre = row.modelo === "sobre";
+    return comSeo(json(row.seo) as Seo, {
+      title: titulo(t.title!),
+      description: resumir(t.lead || t.body || "") || padrao,
+      image: row.foto ?? null,
+      type: sobre ? "profile" : "website",
+      jsonld: sobre ? [{ "@type": "ProfilePage", mainEntity: { ...pessoa, description: resumir(t.lead || t.body || "", 300) } }] : [],
+    });
+  }
+  const tipo = row && tipoDe(row.tipo!);
+  if (row && tipo && tipo.itens && tipo.itens.paginaPropria) {
     const r = await db
-      .prepare("SELECT * FROM items WHERE kind = 'projeto' AND published = 1 AND (slug = ?1 OR id = ?1)")
-      .bind(projeto[1])
+      .prepare("SELECT * FROM items WHERE pagina_id = ?1 AND published = 1 AND (slug = ?2 OR id = ?2)")
+      .bind(row.id, pg![2])
       .first<Record<string, string>>();
     if (!r) return m({ status: 404, title: titulo("404"), noindex: true });
     const [p = r] = await aplicar(db, "item", lang, [r], (x) => x.id!);
@@ -247,10 +242,9 @@ export async function paginaComSeo(req: Request, env: Env, base: string): Promis
   const [lang, resto] = separar(new URL(req.url).pathname);
   const [s, cfg] = await Promise.all([site(env.DB, lang), lerConfig(env.DB)]);
   const langs: Lang[] = ["pt", ...cfg.idiomas.ativos];
-  // Idioma ou seção desligados no painel: o endereço não existe.
-  const secao = secaoDoCaminho(resto);
-  const meta: Meta = langs.includes(lang) && (!secao || secaoAtiva(cfg.secoes, secao))
-    ? await metaDaRota(env.DB, base, lang, resto, s, cfg.secoes)
+  // Idioma desligado no painel: o endereço não existe.
+  const meta: Meta = langs.includes(lang)
+    ? await metaDaRota(env.DB, base, lang, resto, s, cfg)
     : { status: 404, title: `404 | ${s.name}`, description: "", image: null, noindex: true, type: "website", jsonld: [] };
   const head = tags(meta, base, lang, resto, { name: s.name, google: s.seo?.google, bing: s.seo?.bing }, langs);
   // CSP: só roda script do próprio site e os poucos embutidos na página, marcados com um número novo a cada visita.
@@ -288,22 +282,21 @@ const xml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replac
 export async function sitemap(env: Env, base: string) {
   const cfg = await lerConfig(env.DB);
   const langs: Lang[] = ["pt", ...cfg.idiomas.ativos];
-  const ligada = (k: string) => { const id = secaoDoCaminho(`/${k}`); return !id || secaoAtiva(cfg.secoes, id); };
   const db = env.DB;
   const agora = new Date().toISOString();
-  const [posts, projetos, pages] = await Promise.all([
+  const [posts, paginas, itens, site] = await Promise.all([
     db.prepare("SELECT slug, updated_at, seo FROM posts WHERE published = 1 AND published_at <= ? ORDER BY published_at DESC").bind(agora).all<Record<string, string>>(),
-    db.prepare("SELECT id, slug, updated_at, seo FROM items WHERE kind = 'projeto' AND published = 1").all<Record<string, string>>(),
-    db.prepare("SELECT key, data, updated_at FROM pages").all<{ key: string; data: string; updated_at: string }>(),
+    db.prepare("SELECT id, slug, tipo, seo, updated_at FROM paginas WHERE published = 1 ORDER BY slug").all<Record<string, string>>(),
+    db.prepare("SELECT i.id, i.slug, i.seo, i.updated_at, p.slug AS pagina, p.tipo FROM items i JOIN paginas p ON p.id = i.pagina_id WHERE i.published = 1 AND p.published = 1").all<Record<string, string>>(),
+    db.prepare("SELECT updated_at FROM pages WHERE key = 'site'").first<{ updated_at: string }>(),
   ]);
   const naoIndexa = (s?: string) => (json(s) as Seo).noindex === true;
-  const pag = new Map(pages.results.map((p) => [p.key, p]));
+  const propria = (t: string) => { const x = tipoDe(t); return !!x && !!x.itens && x.itens.paginaPropria; };
   const lista: { path: string; mod?: string }[] = [
-    { path: "/", mod: pag.get("site")?.updated_at },
-    ...["noticias", "publicacoes", "atuacao", "palestras", "projetos"].filter(ligada).map((s) => ({ path: `/${s}` })),
-    ...["sobre", "contato", "privacidade"].filter((k) => ligada(k) && !(json(pag.get(k)?.data).seo as Seo | undefined)?.noindex).map((k) => ({ path: `/${k}`, mod: pag.get(k)?.updated_at })),
+    { path: "/", mod: site?.updated_at },
+    ...paginas.results.filter((p) => !naoIndexa(p.seo)).map((p) => ({ path: `/${p.slug}`, mod: p.updated_at })),
     ...posts.results.filter((p) => !naoIndexa(p.seo)).map((p) => ({ path: `/materias/${p.slug}`, mod: p.updated_at })),
-    ...projetos.results.filter((p) => ligada("projetos") && !naoIndexa(p.seo)).map((p) => ({ path: `/projetos/${p.slug || p.id}`, mod: p.updated_at })),
+    ...itens.results.filter((i) => propria(i.tipo!) && !naoIndexa(i.seo)).map((i) => ({ path: `/${i.pagina}/${i.slug || i.id}`, mod: i.updated_at })),
   ];
   const urls = lista.flatMap(({ path, mod }) =>
     langs.map(

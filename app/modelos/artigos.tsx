@@ -1,13 +1,8 @@
-import { api, mediaUrl, qLang, type Item, tituloSite } from "../api";
-import { DICT, isLang, useT } from "../i18n";
+import { mediaUrl, type Item, type PropsModelo } from "../api";
+import { useT } from "../i18n";
 import { Reveal } from "../components/reveal";
-import { useSecao } from "../components/menu";
 import { Titulo, Vazio } from "../components/titulo";
 
-export const clientLoader = ({ params }: { params: { lang?: string } }) => api<Item[]>(`/items/artigo${qLang(params.lang)}`);
-export const meta = ({ params, matches }: { params: { lang?: string } } & { matches: readonly unknown[] }) => [
-  { title: tituloSite(DICT[isLang(params.lang) ? params.lang : "pt"].artigos, matches) },
-];
 
 /** Ordem das partes da página; item sem tipo conta como artigo. */
 const TIPOS = ["artigo", "evento", "livro", "capitulo", "academico"] as const;
@@ -93,19 +88,18 @@ function Livro({ a }: { a: Item }) {
   );
 }
 
-export default function Publicacoes({ loaderData }: { loaderData: Item[] }) {
+export default function Publicacoes({ pagina, itens: loaderData }: PropsModelo) {
   const { t } = useT();
-  const sec = useSecao("publicacoes");
   const grupos = TIPOS.map((tipo) => [tipo, loaderData.filter((a) => (a.tipo || "artigo") === tipo)] as [Tipo, Item[]]).filter(([, l]) => l.length);
   return (
     <div className="sem-justificar">
-      <Titulo texto={sec.texto(t.artigosTexto)}>{sec.nome(t.artigos)}</Titulo>
+      <Titulo texto={pagina.lead || t.artigosTexto}>{pagina.title}</Titulo>
       {loaderData.length === 0 ? (
         <Vazio>{t.artigosVazio}</Vazio>
       ) : (
         <div className="container-site pb-16">
           {/* Atalhos para cada parte */}
-          <nav aria-label={sec.nome(t.artigos)} className="-mt-4 mb-14 flex flex-wrap gap-2">
+          <nav aria-label={pagina.title} className="-mt-4 mb-14 flex flex-wrap gap-2">
             {grupos.map(([tipo, l]) => (
               <a key={tipo} href={`#${tipo}`} className="rounded-full bg-creme px-4 py-2 text-sm font-medium text-terra-escura transition-colors hover:bg-lima-clara">
                 {t.tiposPub[tipo]} <span className="text-terra/60">{l.length}</span>

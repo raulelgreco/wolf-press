@@ -1,21 +1,22 @@
-import { index, route, type RouteConfig } from "@react-router/dev/routes";
+import { index, layout, route, type RouteConfig } from "@react-router/dev/routes";
 
-// Português na raiz; inglês, italiano e espanhol com prefixo (/en, /it, /es).
+// Português na raiz; inglês, italiano e espanhol com prefixo (/en, /it, /es). Prefixos explícitos (e não ":lang?")
+// porque as páginas criadas no painel vivem em "/:pagina": com ":lang?", "/aulas" seria lido como idioma "aulas".
+const publicas = (p: "" | "en" | "it" | "es") => {
+  const c = (caminho: string) => (p ? `${p}/${caminho}` : caminho);
+  const id = (nome: string) => (p ? `${nome}-${p}` : nome);
+  return [
+    p ? route(p, "routes/home.tsx", { id: id("home") }) : index("routes/home.tsx"),
+    route(c("materias/:slug"), "routes/materia.tsx", { id: id("materia") }),
+    route(c("busca"), "routes/busca.tsx", { id: id("busca") }),
+    route(c("categorias/:chave"), "routes/categoria.tsx", { id: id("categoria") }),
+    route(c(":pagina"), "routes/pagina.tsx", { id: id("pagina") }),
+    route(c(":pagina/:item"), "routes/pagina-item.tsx", { id: id("pagina-item") }),
+    route(c("*"), "routes/nao-encontrado.tsx", { id: id("nao-encontrado") }),
+  ];
+};
+
 export default [
   route("admin", "routes/admin.tsx"),
-  route(":lang?", "routes/publico.tsx", [
-    index("routes/home.tsx"),
-    route("noticias", "routes/noticias.tsx"),
-    route("materias/:slug", "routes/materia.tsx"),
-    route("sobre", "routes/sobre.tsx"),
-    route("publicacoes", "routes/artigos.tsx"),
-    route("atuacao", "routes/atuacao.tsx"),
-    route("palestras", "routes/palestras.tsx"),
-    route("projetos", "routes/projetos.tsx"),
-    route("projetos/:slug", "routes/projeto.tsx"),
-    route("contato", "routes/contato.tsx"),
-    route("privacidade", "routes/privacidade.tsx"),
-    route("busca", "routes/busca.tsx"),
-    route("*", "routes/nao-encontrado.tsx"),
-  ]),
+  layout("routes/publico.tsx", [...publicas(""), ...publicas("en"), ...publicas("it"), ...publicas("es")]),
 ] satisfies RouteConfig;

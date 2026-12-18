@@ -23,7 +23,10 @@ describe("painel: idiomas", () => {
 import { hrefDe, lerRota } from "../app/admin/menu";
 describe("painel: rotas", () => {
   it("ida e volta, e endereço desconhecido cai no Painel", () => {
-    for (const h of ["#/materias/editar/abc-123", "#/paginas/sobre", "#/palestra/novo", "#/configuracoes/ia", "#/painel/estatisticas", "#/artigo/editar/x1"]) expect(hrefDe(lerRota(h))).toBe(h);
+    for (const h of ["#/materias/editar/abc-123", "#/paginas", "#/paginas/nova", "#/paginas/editar/p1", "#/itens/p1", "#/itens/p1/novo", "#/itens/p1/x9", "#/configuracoes/ia", "#/painel/estatisticas", "#/aparencia/menus"])
+      expect(hrefDe(lerRota(h))).toBe(h);
+    expect(lerRota("#/itens")).toEqual({ tela: "painel" });
+    expect(lerRota("#/palestra/novo")).toEqual({ tela: "painel" });
     expect(lerRota("")).toEqual({ tela: "painel" });
     expect(lerRota("#/nada/x")).toEqual({ tela: "painel" });
     expect(lerRota("#/paginas/inexistente")).toEqual({ tela: "painel" });

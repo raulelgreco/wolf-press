@@ -80,10 +80,21 @@ export async function enviarImagem(file: File) {
 }
 
 export type Midia = { id: string; mime: string; bytes: number; created_at: string; name: string; alt: string; uso: number };
+/** Tipos aceitos no envio de arquivos para baixar (o servidor confere os bytes). */
+export const ACEITA_ARQUIVOS = "image/jpeg,image/png,image/webp,image/avif,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.odt,.ods,.odp,.zip,.mp3,.txt,.csv";
+export const ehImagem = (m: Pick<Midia, "mime">) => m.mime.startsWith("image/");
+/** Etiqueta de um arquivo que não é imagem: a extensão do nome, em maiúsculas. */
+export function IconeArquivo({ nome, className = "" }: { nome: string; className?: string }) {
+  return (
+    <span className={`grid place-items-center bg-creme font-bold tracking-wider text-mar-escuro ${className}`} aria-hidden>
+      {(nome.match(/\.([a-z0-9]{2,5})$/i)?.[1] ?? "?").toUpperCase()}
+    </span>
+  );
+}
 export const tamanho = (b: number) => (b > 1_000_000 ? `${(b / 1_000_000).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1000))} KB`);
 
-/** Janela para escolher uma imagem já enviada (biblioteca). */
-export function EscolherImagem({ onEscolher, onFechar }: { onEscolher: (m: Midia) => void; onFechar: () => void }) {
+/** Janela para escolher uma imagem (ou, com arquivos, um arquivo para baixar) já enviada (biblioteca). */
+export function EscolherImagem({ onEscolher, onFechar, arquivos = false }: { onEscolher: (m: Midia) => void; onFechar: () => void; arquivos?: boolean }) {
   const { t } = useT();
   const ref = useRef<HTMLDialogElement>(null);
   const [lista, setLista] = useState<Midia[] | null>(null);
@@ -93,11 +104,11 @@ export function EscolherImagem({ onEscolher, onFechar }: { onEscolher: (m: Midia
     void api<Midia[]>("/admin/media").then(setLista);
   }, []);
   const q = busca.trim().toLowerCase();
-  const visiveis = (lista ?? []).filter((m) => !q || m.name.toLowerCase().includes(q) || m.alt.toLowerCase().includes(q));
+  const visiveis = (lista ?? []).filter((m) => ehImagem(m) !== arquivos && (!q || m.name.toLowerCase().includes(q) || m.alt.toLowerCase().includes(q)));
   return (
     <dialog ref={ref} onClose={onFechar} className="m-auto w-[min(64rem,calc(100vw-2rem))] rounded-3xl bg-papel p-0 shadow-2xl backdrop:bg-terra-escura/50">
       <div className="flex items-center justify-between gap-3 border-b border-linha p-5">
-        <h2 className="text-xl font-semibold">{t.bibliotecaImagens}</h2>
+        <h2 className="text-xl font-semibold">{arquivos ? t.bibliotecaArquivos : t.bibliotecaImagens}</h2>
         <button type="button" className="btn btn-ghost !min-h-9 text-sm" onClick={() => ref.current?.close()}>
           {t.fechar}
         </button>
@@ -107,7 +118,7 @@ export function EscolherImagem({ onEscolher, onFechar }: { onEscolher: (m: Midia
         {!lista ? (
           <p className="text-sm text-terra/80">{t.carregando}</p>
         ) : visiveis.length === 0 ? (
-          <p className="text-sm text-terra/80">{t.nenhumaImagem}</p>
+          <p className="text-sm text-terra/80">{arquivos ? t.nenhumArquivo : t.nenhumaImagem}</p>
         ) : (
           <ul className="grid max-h-[60dvh] grid-cols-2 gap-3 overflow-auto sm:grid-cols-4 lg:grid-cols-5">
             {visiveis.map((m) => (
@@ -120,7 +131,11 @@ export function EscolherImagem({ onEscolher, onFechar }: { onEscolher: (m: Midia
                   }}
                   className="group block w-full text-left"
                 >
-                  <img src={mediaUrl(m.id)} alt={m.alt} loading="lazy" className="aspect-square w-full rounded-xl bg-creme object-cover ring-mar group-hover:ring-2 group-focus-visible:ring-2" />
+                  {arquivos ? (
+                    <IconeArquivo nome={m.name} className="aspect-square w-full rounded-xl text-xl ring-mar group-hover:ring-2 group-focus-visible:ring-2" />
+                  ) : (
+                    <img src={mediaUrl(m.id)} alt={m.alt} loading="lazy" className="aspect-square w-full rounded-xl bg-creme object-cover ring-mar group-hover:ring-2 group-focus-visible:ring-2" />
+                  )}
                   <span className="mt-1 block truncate text-xs text-terra/75">{m.name || m.alt || tamanho(m.bytes)}</span>
                 </button>
               </li>
@@ -185,6 +200,65 @@ export function CampoImagem({
             </button>
           )}
         </div>
+      </div>
+    </div>
+  );
+}
+
+/** Arquivo para baixar (repositório): enviar um novo ou escolher da biblioteca. */
+export function CampoArquivo({ label, value, onChange }: { label: string; value: string | null; onChange: (id: string | null) => void }) {
+  const { t } = useT();
+  const avisar = useAviso();
+  const [enviando, setEnviando] = useState(false);
+  const [escolhendo, setEscolhendo] = useState(false);
+  const [nome, setNome] = useState("");
+  useEffect(() => {
+    if (!value) return setNome("");
+    void api<Midia[]>("/admin/media").then((l) => setNome(l.find((m) => m.id === value)?.name ?? ""));
+  }, [value]);
+  return (
+    <div className="grid gap-1.5">
+      {escolhendo && <EscolherImagem arquivos onEscolher={(m) => onChange(m.id)} onFechar={() => setEscolhendo(false)} />}
+      <span className="text-[0.8rem] font-medium text-terra/80">{label}</span>
+      <div className="flex flex-wrap items-center gap-4">
+        {value ? (
+          <a href={mediaUrl(value)} className="flex items-center gap-3 text-sm font-medium text-terra-escura underline">
+            <IconeArquivo nome={nome} className="size-12 rounded-lg text-[0.65rem]" />
+            {nome || value}
+          </a>
+        ) : (
+          <span className="text-sm text-terra/80">{t.nenhumArquivo}</span>
+        )}
+        <label className="btn btn-ghost cursor-pointer text-sm">
+          {enviando ? t.enviando : value ? t.trocar : t.enviarArquivo}
+          <input
+            type="file"
+            accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.odt,.ods,.odp,.zip,.mp3,.txt,.csv"
+            className="sr-only"
+            disabled={enviando}
+            onChange={async (e) => {
+              const f = e.target.files?.[0];
+              e.target.value = "";
+              if (!f) return;
+              setEnviando(true);
+              try {
+                onChange((await enviarImagem(f)).id);
+              } catch (err) {
+                avisar(msgErro(err), { erro: true });
+              } finally {
+                setEnviando(false);
+              }
+            }}
+          />
+        </label>
+        <button type="button" className="btn btn-ghost text-sm" onClick={() => setEscolhendo(true)}>
+          {t.daBiblioteca}
+        </button>
+        {value && (
+          <button type="button" className="btn btn-ghost text-sm" onClick={() => onChange(null)}>
+            {t.remover}
+          </button>
+        )}
       </div>
     </div>
   );
@@ -376,7 +450,7 @@ export function useRascunho<T>(chave: string, valor: T, restaurar: (v: T) => voi
 
 type Revisao = { id: string; created_at: string; title: string | null; tamanho: number };
 /** Histórico de versões: lista as gravações anteriores e carrega uma delas no editor (só vale depois de salvar). */
-export function Historico({ kind, refId: id, onRestaurar }: { kind: "post" | "item" | "page"; refId: string; onRestaurar: (dados: Record<string, unknown>) => void }) {
+export function Historico({ kind, refId: id, onRestaurar }: { kind: "post" | "item" | "page" | "pagina"; refId: string; onRestaurar: (dados: Record<string, unknown>) => void }) {
   const { t, data } = useT();
   const [lista, setLista] = useState<Revisao[] | null>(null);
   const avisar = useAviso();
@@ -441,17 +515,17 @@ export function Confirmar({ onConfirm, children }: { onConfirm: () => void; chil
 }
 
 // ---------- SEO (estilo Yoast: campos, prévias e análise) ----------
-type DadosSite = { nome: string; slogan: string; aparencia: SiteData["config"]["aparencia"] | null; categorias: SiteData["config"]["categorias"]["lista"]; secoes: SiteData["config"]["secoes"] | null };
+type DadosSite = { nome: string; slogan: string; aparencia: SiteData["config"]["aparencia"] | null; categorias: SiteData["config"]["categorias"]["lista"] };
 let dadosSite: Promise<DadosSite> | undefined;
 /** Depois de salvar algo que vem em /api/site (ex.: categorias), as telas abertas depois buscam de novo. */
 export const esquecerDadosSite = () => void (dadosSite = undefined);
 /** Nome e slogan do site (Configurações → Geral), buscados uma vez para todo o painel. */
 export function useDadosSite() {
-  const [d, setD] = useState<DadosSite>({ nome: "", slogan: "", aparencia: null, categorias: [], secoes: null });
+  const [d, setD] = useState<DadosSite>({ nome: "", slogan: "", aparencia: null, categorias: [] });
   useEffect(() => {
     dadosSite ??= api<SiteData>("/site")
-      .then((r) => ({ nome: r.site.name, slogan: r.site.tagline, aparencia: r.config.aparencia, categorias: r.config.categorias.lista, secoes: r.config.secoes }))
-      .catch(() => ({ nome: "", slogan: "", aparencia: CONFIG_PADRAO.aparencia, categorias: [], secoes: null }));
+      .then((r) => ({ nome: r.site.name, slogan: r.site.tagline, aparencia: r.config.aparencia, categorias: r.config.categorias.lista }))
+      .catch(() => ({ nome: "", slogan: "", aparencia: CONFIG_PADRAO.aparencia, categorias: [] }));
     void dadosSite.then(setD);
   }, []);
   return d;

@@ -1,15 +1,9 @@
-import { api, mediaUrl, qLang, type Item, tituloSite } from "../api";
-import { DICT, isLang, useT } from "../i18n";
+import { mediaUrl, type Item, type PropsModelo } from "../api";
+import { useT } from "../i18n";
 import { Markdown } from "../markdown";
 import { Reveal } from "../components/reveal";
 import { Titulo } from "../components/titulo";
-import { useSecao } from "../components/menu";
-import { useSite } from "./publico";
 
-export const clientLoader = ({ params }: { params: { lang?: string } }) => api<Item[]>(`/items/atuacao${qLang(params.lang)}`);
-export const meta = ({ params, matches }: { params: { lang?: string } } & { matches: readonly unknown[] }) => [
-  { title: tituloSite(DICT[isLang(params.lang) ? params.lang : "pt"].atuacao, matches) },
-];
 
 /** Cartão de área: ilustração (fundo escuro, traço geométrico), número, título e texto. */
 function Area({ a, n }: { a: Item; n: number }) {
@@ -51,15 +45,14 @@ function Trabalho({ a }: { a: Item }) {
   );
 }
 
-export default function Atuacao({ loaderData }: { loaderData: Item[] }) {
+export default function Atuacao({ pagina, itens: loaderData }: PropsModelo) {
   const { t } = useT();
-  const sec = useSecao("atuacao");
-  const { atuacao } = useSite();
+  const atuacao = { title: pagina.title, lead: pagina.lead, body: pagina.body, fim: pagina.opcoes.fim ?? "" };
   const areas = loaderData.filter((i) => i.tipo === "area");
   const trabalho = loaderData.filter((i) => i.tipo === "trabalho");
   return (
     <>
-      <Titulo texto={sec.texto(atuacao?.lead || t.atuacaoTexto)}>{sec.nome(atuacao?.title || t.atuacao)}</Titulo>
+      <Titulo texto={atuacao.lead || t.atuacaoTexto}>{atuacao.title}</Titulo>
       <div className="container-site grid gap-20 pb-16">
         {atuacao?.body && (
           <Reveal>

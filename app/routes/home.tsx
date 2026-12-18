@@ -3,7 +3,7 @@ import { Link } from "react-router";
 import type { Route } from "./+types/home";
 import { api, fmtData, mediaUrl, qLang, type Post } from "../api";
 import { Assunto } from "../components/tema";
-import { useT } from "../i18n";
+import { useT, langDoCaminho } from "../i18n";
 import { Logo, Mascote } from "../components/marca";
 import { Emblema } from "../components/identidade";
 import { Reveal } from "../components/reveal";
@@ -14,7 +14,8 @@ type Dados = Lista & { lidas: Post[] };
 const PRIMEIRA = 15;
 const PAGINA = 9;
 
-export async function clientLoader({ params }: Route.ClientLoaderArgs): Promise<Dados> {
+export async function clientLoader({ request }: Route.ClientLoaderArgs): Promise<Dados> {
+  const params = { lang: langDoCaminho(new URL(request.url).pathname) };
   const [lista, lidas] = await Promise.all([
     api<Lista>(`/posts?limit=${PRIMEIRA}${qLang(params.lang, "&")}`),
     api<Post[]>(`/posts-mais-lidas${qLang(params.lang)}`),

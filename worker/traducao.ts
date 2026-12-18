@@ -10,7 +10,7 @@ import { idiomasAtivos } from "./config";
  */
 export const LANGS = ["en", "it", "es"] as const;
 export type Lang = (typeof LANGS)[number];
-export type Kind = "post" | "item" | "page";
+export type Kind = "post" | "item" | "page" | "pagina";
 export const isLang = (v: unknown): v is Lang => LANGS.includes(v as Lang);
 
 const NOME: Record<Lang, string> = { en: "inglês", it: "italiano", es: "espanhol" };
@@ -23,6 +23,16 @@ const CAMPOS_ITEM: Record<string, string[]> = {
   atuacao: ["title", "subtitle", "date", "body"],
   palestra: ["title", "subtitle", "place", "date", "body"],
   projeto: ["title", "subtitle", "body"],
+};
+// Itens das páginas da B4: pelo tipo da página dona (os das páginas de hoje seguem o kind antigo).
+const CAMPOS_TIPO: Record<string, string[]> = {
+  publicacoes: ["body"],
+  trajetoria: CAMPOS_ITEM.atuacao!,
+  palestras: CAMPOS_ITEM.palestra!,
+  portfolio: ["title", "subtitle", "body"],
+  galeria: ["subtitle"],
+  produtos: ["title", "subtitle", "body"],
+  repositorio: ["title", "subtitle", "body"],
 };
 const CAMPOS_PAGINA: Record<string, string[]> = {
   site: ["tagline", "intro"],
@@ -40,8 +50,12 @@ export async function campos(db: D1Database, kind: Kind, ref: string): Promise<R
     row = await db.prepare("SELECT title, excerpt, body, resumo_ia FROM posts WHERE id = ? AND published = 1").bind(ref).first();
     nomes = ["title", "excerpt", "body", "resumo_ia"];
   } else if (kind === "item") {
-    row = await db.prepare("SELECT * FROM items WHERE id = ? AND published = 1").bind(ref).first();
-    nomes = CAMPOS_ITEM[String(row?.kind)] ?? [];
+    row = await db.prepare("SELECT i.*, p.tipo AS tipo_pagina FROM items i LEFT JOIN paginas p ON p.id = i.pagina_id WHERE i.id = ? AND i.published = 1").bind(ref).first();
+    nomes = CAMPOS_ITEM[String(row?.kind)] ?? CAMPOS_TIPO[String(row?.tipo_pagina)] ?? [];
+  } else if (kind === "pagina") {
+    const p = await db.prepare("SELECT title, lead, body, opcoes FROM paginas WHERE id = ? AND published = 1").bind(ref).first<Record<string, string>>();
+    row = p ? { ...p, fim: (JSON.parse(p.opcoes || "{}") as { fim?: string }).fim ?? "" } : null;
+    nomes = ["title", "lead", "body", "fim"];
   } else {
     const p = await db.prepare("SELECT data FROM pages WHERE key = ?").bind(ref).first<{ data: string }>();
     row = p ? (JSON.parse(p.data) as Record<string, unknown>) : null;
@@ -164,7 +178,9 @@ export async function pendentes(db: D1Database, limite: number) {
        UNION ALL
        SELECT 'item', x.ref, l.lang FROM (SELECT id AS ref FROM items WHERE published = 1) x CROSS JOIN (${langs}) l ${falta("item")}
        UNION ALL
-       SELECT 'page', x.ref, l.lang FROM (SELECT key AS ref FROM pages) x CROSS JOIN (${langs}) l ${falta("page")}
+       SELECT 'page', x.ref, l.lang FROM (SELECT key AS ref FROM pages WHERE key = 'site') x CROSS JOIN (${langs}) l ${falta("page")}
+       UNION ALL
+       SELECT 'pagina', x.ref, l.lang FROM (SELECT id AS ref FROM paginas WHERE published = 1) x CROSS JOIN (${langs}) l ${falta("pagina")}
        LIMIT ?`,
     )
     .bind(limite)

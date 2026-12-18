@@ -1,4 +1,4 @@
-import { useLocation, useParams } from "react-router";
+import { useLocation } from "react-router";
 
 /** Idiomas do site. Português fica na raiz (/sobre); os outros têm prefixo (/en/sobre). */
 export const LANGS = ["pt", "en", "it", "es"] as const;
@@ -58,6 +58,18 @@ const pt = {
   tagsPub: { artigo: "Artigo", evento: "Evento", livro: "Livro", capitulo: "Capítulo", academico: "Dissertação", produto: "Produto educacional" },
   tiposPub: { artigo: "Artigos em periódicos", evento: "Trabalhos em eventos", livro: "Livros", capitulo: "Capítulos de livros", academico: "Dissertação e produto educacional" },
   artigosVazio: "As publicações aparecem aqui assim que forem cadastradas.",
+  semItens: "Nada por aqui ainda.",
+  baixar: "Baixar",
+  todasCategorias: "Todas",
+  buscarNaLista: "Buscar nesta página",
+  nadaEncontrado: "Nada encontrado.",
+  fotoAnterior: "Foto anterior",
+  proximaFoto: "Próxima foto",
+  verDetalhes: "Ver detalhes",
+  filtrarCategoria: "Filtrar por categoria",
+  maisFotos: "Mais fotos",
+  fotoNumero: (i: number, n: number) => `Foto ${i} de ${n}`,
+  ampliar: "Ampliar",
   outros: "Outros",
   atuacaoTexto: "Onde ensino, pesquiso e contribuo.",
   atuacaoVazio: "A trajetória profissional aparece aqui assim que for cadastrada.",
@@ -152,6 +164,18 @@ const en: Dict = {
   tagsPub: { artigo: "Article", evento: "Conference", livro: "Book", capitulo: "Chapter", academico: "Thesis", produto: "Educational product" },
   tiposPub: { artigo: "Journal articles", evento: "Conference papers", livro: "Books", capitulo: "Book chapters", academico: "Thesis and educational product" },
   artigosVazio: "Publications will appear here once they are added.",
+  semItens: "Nothing here yet.",
+  baixar: "Download",
+  todasCategorias: "All",
+  buscarNaLista: "Search this page",
+  nadaEncontrado: "Nothing found.",
+  fotoAnterior: "Previous photo",
+  proximaFoto: "Next photo",
+  verDetalhes: "See details",
+  filtrarCategoria: "Filter by category",
+  maisFotos: "More photos",
+  fotoNumero: (i: number, n: number) => `Photo ${i} of ${n}`,
+  ampliar: "Enlarge",
   outros: "Other",
   atuacaoTexto: "Where I teach, research and contribute.",
   atuacaoVazio: "Professional experience will appear here once it is added.",
@@ -245,6 +269,18 @@ const it: Dict = {
   tagsPub: { artigo: "Articolo", evento: "Convegno", livro: "Libro", capitulo: "Capitolo", academico: "Tesi", produto: "Prodotto educativo" },
   tiposPub: { artigo: "Articoli su riviste", evento: "Contributi a convegni", livro: "Libri", capitulo: "Capitoli di libri", academico: "Tesi e prodotto educativo" },
   artigosVazio: "Le pubblicazioni appariranno qui appena saranno inserite.",
+  semItens: "Ancora niente qui.",
+  baixar: "Scarica",
+  todasCategorias: "Tutte",
+  buscarNaLista: "Cerca in questa pagina",
+  nadaEncontrado: "Niente trovato.",
+  fotoAnterior: "Foto precedente",
+  proximaFoto: "Foto successiva",
+  verDetalhes: "Vedi dettagli",
+  filtrarCategoria: "Filtra per categoria",
+  maisFotos: "Altre foto",
+  fotoNumero: (i: number, n: number) => `Foto ${i} di ${n}`,
+  ampliar: "Ingrandisci",
   outros: "Altri",
   atuacaoTexto: "Dove insegno, faccio ricerca e collaboro.",
   atuacaoVazio: "Il percorso professionale apparirà qui appena sarà inserito.",
@@ -338,6 +374,18 @@ const es: Dict = {
   tagsPub: { artigo: "Artículo", evento: "Evento", livro: "Libro", capitulo: "Capítulo", academico: "Tesis", produto: "Producto educativo" },
   tiposPub: { artigo: "Artículos en revistas", evento: "Trabajos en eventos", livro: "Libros", capitulo: "Capítulos de libros", academico: "Tesis y producto educativo" },
   artigosVazio: "Las publicaciones aparecerán aquí en cuanto se registren.",
+  semItens: "Nada por aquí todavía.",
+  baixar: "Descargar",
+  todasCategorias: "Todas",
+  buscarNaLista: "Buscar en esta página",
+  nadaEncontrado: "No se encontró nada.",
+  fotoAnterior: "Foto anterior",
+  proximaFoto: "Foto siguiente",
+  verDetalhes: "Ver detalles",
+  filtrarCategoria: "Filtrar por categoría",
+  maisFotos: "Más fotos",
+  fotoNumero: (i: number, n: number) => `Foto ${i} de ${n}`,
+  ampliar: "Ampliar",
   outros: "Otros",
   atuacaoTexto: "Dónde enseño, investigo y colaboro.",
   atuacaoVazio: "La trayectoria profesional aparecerá aquí en cuanto se registre.",
@@ -397,8 +445,7 @@ export const semLang = (path: string) => {
 export const comLang = (lang: Lang, path: string) => (lang === "pt" ? path : `/${lang}${path === "/" ? "" : path}`);
 
 export function useT() {
-  const { lang: p } = useParams();
-  const lang: Lang = isLang(p) ? p : "pt";
+  const lang = langDoCaminho(useLocation().pathname);
   return {
     t: DICT[lang],
     lang,

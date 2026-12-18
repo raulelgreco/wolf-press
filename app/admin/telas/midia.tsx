@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, mediaUrl } from "../../api";
 import { useT } from "../idioma";
-import { Campo, Confirmar, enviarImagem, msgErro, tamanho, useAviso, type Midia } from "../../components/admin-ui";
+import { ACEITA_ARQUIVOS, Campo, Confirmar, ehImagem, enviarImagem, IconeArquivo, msgErro, tamanho, useAviso, type Midia } from "../../components/admin-ui";
 import { Cabeca } from "../ui";
 
 // ---------- imagens (biblioteca) ----------
@@ -40,11 +40,11 @@ export function Imagens({ enviar = false }: { enviar?: boolean }) {
     <>
       <Cabeca titulo={t.midia}>
         <label className="btn cursor-pointer">
-          {enviando ? t.enviando : t.enviarImagens}
+          {enviando ? t.enviando : t.enviarImagensEArquivos}
           <input
             type="file"
             multiple
-            accept="image/jpeg,image/png,image/webp,image/avif"
+            accept={ACEITA_ARQUIVOS}
             className="sr-only"
             disabled={enviando}
             onChange={(e) => {
@@ -65,8 +65,8 @@ export function Imagens({ enviar = false }: { enviar?: boolean }) {
           }}
         >
           <span className="text-lg font-semibold text-terra-escura">{enviando ? t.enviando : t.soltarImagens}</span>
-          <span className="text-sm text-terra/75">{t.soltarImagensDica}</span>
-          <input type="file" multiple accept="image/jpeg,image/png,image/webp,image/avif" className="sr-only" disabled={enviando} onChange={(e) => {
+          <span className="text-sm text-terra/75">{t.arquivosAceitos}</span>
+          <input type="file" multiple accept={ACEITA_ARQUIVOS} className="sr-only" disabled={enviando} onChange={(e) => {
             const files = [...(e.target.files ?? [])];
             e.target.value = "";
             void subir(files);
@@ -92,7 +92,11 @@ export function Imagens({ enviar = false }: { enviar?: boolean }) {
           {visiveis.map((m) => (
             <li key={m.id} className="overflow-hidden rounded-2xl shadow-[inset_0_0_0_1px_var(--color-linha)]">
               <a href={mediaUrl(m.id)} target="_blank" rel="noreferrer">
-                <img src={mediaUrl(m.id)} alt={m.alt} loading="lazy" className="aspect-[16/10] w-full bg-creme object-cover" />
+                {ehImagem(m) ? (
+                  <img src={mediaUrl(m.id)} alt={m.alt} loading="lazy" className="aspect-[16/10] w-full bg-creme object-cover" />
+                ) : (
+                  <IconeArquivo nome={m.name} className="aspect-[16/10] w-full text-3xl" />
+                )}
               </a>
               <div className="grid gap-2 p-4 text-sm">
                 <p className="truncate font-medium">{m.name || t.semNome}</p>
@@ -100,6 +104,7 @@ export function Imagens({ enviar = false }: { enviar?: boolean }) {
                   {tamanho(m.bytes)} · {data(m.created_at, { dateStyle: "short" })} ·{" "}
                   <span className={m.uso ? "text-mar-escuro" : "text-[#9a6b00]"}>{m.uso ? t.usadaEm(m.uso) : t.semUso}</span>
                 </p>
+                {ehImagem(m) && (
                 <input
                   className="campo !min-h-9 text-sm"
                   aria-label={t.descImagem}
@@ -113,16 +118,17 @@ export function Imagens({ enviar = false }: { enviar?: boolean }) {
                     void carregar();
                   }}
                 />
+                )}
                 <div className="flex flex-wrap gap-2">
                   <button
                     type="button"
                     className="btn btn-ghost !min-h-9 text-xs"
                     onClick={async () => {
-                      await navigator.clipboard.writeText(`![${m.alt || "Descreva a imagem"}](/api/media/${m.id})`);
-                      avisar(t.codigoCopiado);
+                      await navigator.clipboard.writeText(ehImagem(m) ? `![${m.alt || "Descreva a imagem"}](/api/media/${m.id})` : `[${m.name || "Baixar arquivo"}](/api/media/${m.id})`);
+                      avisar(ehImagem(m) ? t.codigoCopiado : t.linkCopiado);
                     }}
                   >
-                    {t.copiarTexto}
+                    {ehImagem(m) ? t.copiarTexto : t.copiarLink}
                   </button>
                   {m.uso === 0 && (
                     <Confirmar

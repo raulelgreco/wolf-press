@@ -16,7 +16,7 @@ export type Resumo = {
   rascunhos: { id: string; title: string; updated_at: string }[];
   naoLidas: number;
   ultimas: { id: string; name: string; body: string; created_at: string; read: number }[];
-  itens: Record<string, number>;
+  itens: { id: string; title: string; n: number }[];
   lixeira: number;
   imagens: { n: number; bytes: number };
   pendentes: number;
@@ -106,10 +106,9 @@ export function Inicio() {
               <Linha href={h({ tela: "materias" })} rotulo={t.agendadas} valor={n(r.posts.agendadas)} />
               <Linha href={h({ tela: "materias" })} rotulo={t.rascunhos} valor={n(r.posts.rascunhos)} />
               <Linha href={h({ tela: "mensagens" })} rotulo={t.mensagensNaoLidas} valor={n(r.naoLidas)} />
-              <Linha href={h({ tela: "artigo" })} rotulo={t.itArtigoTitulo} valor={n(r.itens.artigo)} />
-              <Linha href={h({ tela: "palestra" })} rotulo={t.itPalestraTitulo} valor={n(r.itens.palestra)} />
-              <Linha href={h({ tela: "projeto" })} rotulo={t.itProjetoTitulo} valor={n(r.itens.projeto)} />
-              <Linha href={h({ tela: "atuacao" })} rotulo={t.itAtuacaoTitulo} valor={n(r.itens.atuacao)} />
+              {r.itens.map((p) => (
+                <Linha key={p.id} href={h({ tela: "itens", id: p.id })} rotulo={p.title} valor={n(p.n)} />
+              ))}
               <Linha href={h({ tela: "midia" })} rotulo={t.imagensTamanho(tamanho(r.imagens.bytes))} valor={n(r.imagens.n)} />
               <Linha href={h({ tela: "configuracoes", sub: "ia" })} rotulo={t.traducoesPendentesRot} valor={n(r.pendentes)} />
               <Linha href={h({ tela: "ferramentas", sub: "lixeira" })} rotulo={t.naLixeira} valor={n(r.lixeira)} />

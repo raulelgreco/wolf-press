@@ -1,15 +1,11 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Link } from "react-router";
-import { api, fmtDia, mediaUrl, qLang, type Item, tituloSite } from "../api";
-import { DICT, isLang, useT } from "../i18n";
+import { fmtDia, mediaUrl, type Item, type PropsModelo } from "../api";
+import { useT } from "../i18n";
 import { Markdown } from "../markdown";
 import { Reveal } from "../components/reveal";
-import { useSecao } from "../components/menu";
 import { Titulo, Vazio } from "../components/titulo";
 
-export const clientLoader = ({ params }: { params: { lang?: string } }) =>
-  api<Item[]>(`/items/palestra${qLang(params.lang)}`);
-export const meta = ({ params, matches }: { params: { lang?: string } } & { matches: readonly unknown[] }) => [{ title: tituloSite(DICT[isLang(params.lang) ? params.lang : "pt"].palestras, matches) }];
 
 /** Liga data-in quando o elemento aparece na tela (uma vez). */
 function useAparece<T extends HTMLElement>() {
@@ -122,9 +118,8 @@ function Palestra({ it }: { it: Item }) {
   );
 }
 
-export default function Palestras({ loaderData }: { loaderData: Item[] }) {
+export default function Palestras({ pagina, itens: loaderData }: PropsModelo) {
   const { t } = useT();
-  const sec = useSecao("palestras");
   const catalogo = loaderData.filter((i) => i.tipo === "catalogo");
   const info = loaderData.filter((i) => i.tipo === "info");
   const realizadas = loaderData.filter((i) => !i.tipo);
@@ -138,7 +133,7 @@ export default function Palestras({ loaderData }: { loaderData: Item[] }) {
   let n = 0;
   return (
     <>
-      <Titulo texto={sec.texto(t.palestrasTexto)}>{sec.nome(t.palestras)}</Titulo>
+      <Titulo texto={pagina.lead || t.palestrasTexto}>{pagina.title}</Titulo>
       {loaderData.length === 0 && <Vazio>{t.palestrasVazio}</Vazio>}
       {catalogo.length > 0 && (
         <section aria-labelledby="catalogo" className="container-site overflow-x-clip pb-10">

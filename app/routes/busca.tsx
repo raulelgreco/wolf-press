@@ -4,16 +4,19 @@ import { api, fmtData, mediaUrl, qLang, type Post, tituloSite } from "../api";
 import { Busca } from "../components/menu";
 import { Mascote } from "../components/marca";
 import { Reveal } from "../components/reveal";
-import { DICT, isLang, useT } from "../i18n";
+import { DICT, isLang, useT, langDoCaminho } from "../i18n";
 
-export async function clientLoader({ request, params }: Route.ClientLoaderArgs) {
+export async function clientLoader({ request }: Route.ClientLoaderArgs) {
+  const params = { lang: langDoCaminho(new URL(request.url).pathname) };
   const q = (new URL(request.url).searchParams.get("q") ?? "").trim().slice(0, 80);
   if (!q) return { q, posts: [] as Post[] };
   const r = await api<{ posts: Post[] }>(`/posts?limit=30&q=${encodeURIComponent(q)}${qLang(params.lang, "&")}`);
   return { q, posts: r.posts };
 }
 
-export const meta = ({ params, matches }: { params: { lang?: string }; matches: readonly unknown[] }) => [{ title: tituloSite(DICT[isLang(params.lang) ? params.lang : "pt"].busca, matches) }];
+export function meta({ location, matches }: Route.MetaArgs): { title: string }[] {
+  return [{ title: tituloSite(DICT[langDoCaminho(location.pathname)].busca, matches) }];
+}
 
 export default function PaginaBusca({ loaderData: { q, posts } }: Route.ComponentProps) {
   const { t, to, locale } = useT();

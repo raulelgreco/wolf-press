@@ -6,7 +6,6 @@
 import { z } from "zod";
 import { FONTES } from "../app/fontes";
 import { CONFIG_PADRAO } from "../app/config-padrao";
-import { SECAO_IDS } from "../app/secoes";
 
 export { FONTES };
 
@@ -78,13 +77,18 @@ export const Categorias = z.object({
 export type Categoria = z.infer<typeof Categorias>["lista"][number];
 
 const textos = (max: number) => z.object({ pt: z.string().trim().max(max), en: z.string().trim().max(max), it: z.string().trim().max(max), es: z.string().trim().max(max) });
-const Secao = z.object({ ativa: z.boolean(), nome: textos(40), texto: textos(200) });
-export const Secoes = z.object({
-  ordem: z.array(z.enum(SECAO_IDS)).refine((l) => l.length === SECAO_IDS.length && new Set(l).size === l.length, "A ordem precisa ter cada seção uma vez"),
-  itens: z.object(Object.fromEntries(SECAO_IDS.map((id) => [id, Secao])) as Record<(typeof SECAO_IDS)[number], typeof Secao>),
-});
+// Item de menu: "link" só https:// ou caminho do próprio site ("/x", nunca "//x"); um nível de submenu.
+const itemBase = {
+  tipo: z.enum(["inicio", "pagina", "categoria", "link"]),
+  ref: z.string().trim().max(300),
+  rotulo: textos(60),
+};
+const linkSeguro = (i: { tipo: string; ref: string }) => i.tipo !== "link" || /^https:\/\/[^\s]+$/.test(i.ref) || /^\/(?![/\\])[^\s\\]*$/.test(i.ref);
+const ItemFilho = z.strictObject({ ...itemBase, filhos: z.array(z.never()).max(0).default([]) }).refine(linkSeguro, "Link precisa começar com https:// ou /");
+const ItemMenuZ = z.strictObject({ ...itemBase, filhos: z.array(ItemFilho).max(30).default([]) }).refine(linkSeguro, "Link precisa começar com https:// ou /");
+export const Menus = z.object({ principal: z.array(ItemMenuZ).max(30), rodape: z.array(ItemMenuZ).max(30) });
 
-export const ESQUEMAS = { aparencia: Aparencia, rodape: Rodape, idiomas: Idiomas, email: EmailCfg, categorias: Categorias, secoes: Secoes } as const;
+export const ESQUEMAS = { aparencia: Aparencia, rodape: Rodape, idiomas: Idiomas, email: EmailCfg, categorias: Categorias, menus: Menus } as const;
 export type ChaveConfig = keyof typeof ESQUEMAS;
 export type Config = { [K in ChaveConfig]: z.infer<(typeof ESQUEMAS)[K]> };
 

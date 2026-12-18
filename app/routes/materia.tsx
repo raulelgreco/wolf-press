@@ -2,14 +2,15 @@ import { useEffect, useRef } from "react";
 import { Link } from "react-router";
 import type { Route } from "./+types/materia";
 import { api, ApiError, fmtData, mediaUrl, qLang, tituloSite, type Post } from "../api";
-import { useT } from "../i18n";
+import { useT, langDoCaminho } from "../i18n";
 import { nomesTema } from "../temas";
 import { corDaCategoria, useCategorias } from "../components/tema";
 import { Emblema } from "../components/identidade";
 import { Markdown } from "../markdown";
 import { Reacoes } from "../components/reacoes";
 
-export async function clientLoader({ params }: Route.ClientLoaderArgs) {
+export async function clientLoader({ params: p, request }: Route.ClientLoaderArgs) {
+  const params = { ...p, lang: langDoCaminho(new URL(request.url).pathname) };
   try {
     const [p, outras] = await Promise.all([
       api<Post>(`/posts/${encodeURIComponent(params.slug)}${qLang(params.lang)}`),

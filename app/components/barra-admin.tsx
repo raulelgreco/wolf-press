@@ -1,18 +1,24 @@
 import { useEffect, useState } from "react";
-import { useLocation, useMatches } from "react-router";
+import { useMatches } from "react-router";
 import { api } from "../api";
 import { LoboReporter } from "./wolf-press";
 import { Emblema, useMarcaPainel } from "./identidade";
 import { IdiomaPainel, useT } from "../admin/idioma";
-import { hrefDe, PAGINAS, type Rota } from "../admin/menu";
+import { hrefDe, type Rota } from "../admin/menu";
 
 const LOGADO = "painel:logado";
 
-/** O endereço do painel que edita a página aberta no site, quando houver. */
-function rotaDaPagina(caminho: string, idMateria: string | undefined): Rota | null {
-  if (idMateria) return { tela: "materias", sub: "editar", id: idMateria };
-  const ultima = caminho.replace(/^\/(en|it|es)(?=\/|$)/, "").replace(/^\//, "");
-  return (PAGINAS as readonly string[]).includes(ultima) ? { tela: "paginas", sub: ultima } : null;
+type Dados = { id?: string; pagina?: { id: string }; item?: { id: string } };
+/** O endereço do painel que edita o que está aberto no site (matéria, página criada ou item dela), quando houver. */
+function rotaDaPagina(m: { id: string; loaderData: unknown }[]): Rota | null {
+  // Ids das rotas públicas levam o idioma no fim (materia, materia-en...).
+  const de = (nome: string) => m.find((x) => x.id === nome || x.id.startsWith(`${nome}-`))?.loaderData as Dados | undefined;
+  const materia = de("materia");
+  if (materia?.id) return { tela: "materias", sub: "editar", id: materia.id };
+  const item = de("pagina-item");
+  if (item?.pagina && item.item) return { tela: "itens", id: item.pagina.id, item: item.item.id };
+  const pagina = de("pagina")?.pagina;
+  return pagina ? { tela: "paginas", sub: "editar", id: pagina.id } : null;
 }
 
 /** Barra de administração no topo do site, como a do WordPress. Só para quem entrou no painel. */
@@ -43,9 +49,7 @@ export function BarraAdmin() {
 
 function Barra({ onSair }: { onSair: () => void }) {
   const { t } = useT();
-  const { pathname } = useLocation();
-  const materia = useMatches().find((m) => m.id === "routes/materia")?.loaderData as { id?: string } | undefined;
-  const editar = rotaDaPagina(pathname, materia?.id);
+  const editar = rotaDaPagina(useMatches());
   const link = "flex h-full items-center gap-1.5 px-3 hover:bg-white/10 hover:text-lima";
   const marca = useMarcaPainel();
   return (

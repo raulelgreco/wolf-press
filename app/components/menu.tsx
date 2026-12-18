@@ -5,28 +5,39 @@ import type { Site, SiteData } from "../api";
 import { Logo } from "./marca";
 import { Redes } from "./redes";
 import { comLang, LANGS, NOME_LANG, semLang, useCaminhoBase, useT } from "../i18n";
-import { SECOES_PADRAO, secoesDoMenu, type SecaoId } from "../secoes";
+import { itensDoMenu, linkExterno, type ItemVisivel } from "../menus";
 
-const useSecoesCfg = () => useRouteLoaderData<SiteData>("routes/publico")?.config.secoes ?? SECOES_PADRAO;
-
-/** Seções do menu (Aparência → Menu e seções): ordem, só as ligadas, nome no idioma da página. */
-export function useSecoes() {
+/** Itens de um menu (Aparência → Menus) no idioma da página; o item da página de notícias também acende nas matérias. */
+export function useMenu(qual: "principal" | "rodape") {
   const { t, lang } = useT();
-  return secoesDoMenu(useSecoesCfg(), t, lang);
+  const d = useRouteLoaderData<SiteData>("routes/publico");
+  const itens = itensDoMenu(d?.config.menus[qual] ?? [], d?.paginas ?? [], d?.config.categorias.lista ?? [], t, lang);
+  const noticias = new Set((d?.paginas ?? []).filter((p) => p.tipo === "noticias").map((p) => `/${p.slug}`));
+  return { itens, ativo: (caminho: string, to: string) => ativo(caminho, to, noticias.has(to)) };
 }
 
-/** Nome e frase de abertura de uma seção: o que foi escrito no painel para este idioma, senão o padrão dado. */
-export function useSecao(id: SecaoId) {
-  const { lang } = useT();
-  const s = useSecoesCfg().itens[id];
-  return { nome: (padrao: string) => s.nome[lang] || padrao, texto: (padrao: string) => s.texto[lang] || padrao };
-}
-
-const ativo = (caminho: string, to: string) => {
+const ativo = (caminho: string, to: string, noticias: boolean) => {
   const path = semLang(caminho);
   if (to === "/") return path === "/";
-  return to === "/noticias" ? path === "/noticias" || path.startsWith("/materias/") || path === "/busca" : path === to || path.startsWith(`${to}/`);
+  if (linkExterno(to)) return false;
+  return path === to || path.startsWith(`${to}/`) || (noticias && (path.startsWith("/materias/") || path === "/busca"));
 };
+
+/** Link de item de menu: interno no idioma atual, externo numa aba nova. */
+function LinkMenu({ it, className, tabIndex, onClick }: { it: ItemVisivel; className: string; tabIndex?: number; onClick?: () => void }) {
+  const { to } = useT();
+  if (linkExterno(it.to))
+    return (
+      <a href={it.to} target="_blank" rel="noopener noreferrer" tabIndex={tabIndex} onClick={onClick} className={className}>
+        {it.nome}
+      </a>
+    );
+  return (
+    <NavLink to={to(it.to)} viewTransition end={it.to === "/"} tabIndex={tabIndex} onClick={onClick} className={className}>
+      {it.nome}
+    </NavLink>
+  );
+}
 
 /** Seletor de idioma: PT e os idiomas ligados no painel, mantendo a página atual. Some se só houver português. */
 export function Idiomas({ className = "" }: { className?: string }) {
@@ -63,9 +74,9 @@ export function Idiomas({ className = "" }: { className?: string }) {
  */
 function Pilula() {
   const { pathname } = useLocation();
-  const { t, to } = useT();
+  const { t } = useT();
   const lista = useRef<HTMLUListElement>(null);
-  const secoes = useSecoes();
+  const { itens: secoes, ativo } = useMenu("principal");
   const [clip, setClip] = useState<string | null>(null);
 
   useLayoutEffect(() => {
@@ -82,17 +93,19 @@ function Pilula() {
   }, [pathname, secoes]);
 
   const itens = (copia: boolean) =>
-    secoes.map((s) => (
-      <li key={s.to}>
-        <NavLink
-          to={to(s.to)}
-          viewTransition
-          end={s.to === "/"}
-          tabIndex={copia ? -1 : undefined}
-          className="flex h-12 items-center whitespace-nowrap px-4 text-[0.95rem] font-semibold"
-        >
-          {s.nome}
-        </NavLink>
+    secoes.map((s, i) => (
+      <li key={`${i}${s.to}`} className={!copia && s.filhos.length ? "group relative" : undefined}>
+        <LinkMenu it={s} tabIndex={copia ? -1 : undefined} className="flex h-12 items-center whitespace-nowrap px-4 text-[0.95rem] font-semibold" />
+        {/* Submenu: abre ao passar o mouse e quando o foco do teclado entra no item. */}
+        {!copia && s.filhos.length > 0 && (
+          <ul className="invisible absolute left-0 top-full z-40 grid min-w-52 rounded-2xl bg-papel p-2 opacity-0 shadow-[0_20px_50px_-20px_rgb(59_51_39/0.45),inset_0_0_0_1px_var(--color-linha)] transition-opacity duration-150 group-focus-within:visible group-focus-within:opacity-100 group-hover:visible group-hover:opacity-100">
+            {s.filhos.map((f, j) => (
+              <li key={`${j}${f.to}`}>
+                <LinkMenu it={f} className="flex min-h-10 items-center rounded-xl px-3 text-[0.95rem] font-semibold text-terra hover:bg-lima/40" />
+              </li>
+            ))}
+          </ul>
+        )}
       </li>
     ));
 
@@ -138,8 +151,8 @@ export function Busca({ className = "", autoFocus = false }: { className?: strin
 
 /** Celular e tablet: folha que sobe de baixo. A folha é a única entrada; os itens já vêm dentro dela. */
 function Folha() {
-  const { t, to } = useT();
-  const secoes = useSecoes();
+  const { t } = useT();
+  const { itens: secoes, ativo } = useMenu("principal");
   const [open, setOpen] = useState(false);
   const [montado, setMontado] = useState(false);
   useEffect(() => setMontado(true), []);
@@ -187,18 +200,15 @@ function Folha() {
             <Busca className="mb-2" autoFocus />
             <Idiomas className="mb-2 justify-center py-2" />
             <ul className="grid">
-              {secoes.map((s) => (
-                <li key={s.to}>
-                  <NavLink
-                    to={to(s.to)}
-                    end={s.to === "/"}
+              {secoes.flatMap((s, i) => [s, ...s.filhos.map((f) => ({ ...f, filho: true }))].map((x, j) => (
+                <li key={`${i}-${j}${x.to}`}>
+                  <LinkMenu
+                    it={x}
                     onClick={() => setOpen(false)}
-                    className={`flex min-h-14 items-center rounded-2xl px-4 text-2xl font-bold tracking-[-0.02em] transition-transform active:scale-[0.98] ${ativo(pathname, s.to) ? "bg-lima text-terra-escura" : "text-terra-escura"}`}
-                  >
-                    {s.nome}
-                  </NavLink>
+                    className={`flex min-h-14 items-center rounded-2xl px-4 font-bold tracking-[-0.02em] transition-transform active:scale-[0.98] ${"filho" in x ? "ml-6 text-xl" : "text-2xl"} ${ativo(pathname, x.to) ? "bg-lima text-terra-escura" : "text-terra-escura"}`}
+                  />
                 </li>
-              ))}
+              )))}
             </ul>
           </div>
           </>,

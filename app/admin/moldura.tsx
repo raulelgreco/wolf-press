@@ -1,22 +1,23 @@
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { useDadosSite } from "../components/admin-ui";
 import { LoboReporter, NOME_SISTEMA } from "../components/wolf-press";
 import { Emblema, useMarcaPainel } from "../components/identidade";
 import { api } from "../api";
 import { useT } from "./idioma";
-import { hrefDe, MENU as MENU_TODO, PAGINAS, TIPOS, type ItemMenu, type TelaId } from "./menu";
-import { secaoAtiva, type SecaoId } from "../secoes";
+import { hrefDe, MENU, type ItemMenu } from "./menu";
+import { tipoDe } from "../tipos";
 import { RotaPainel, useRota } from "./rota";
 import { AbasTela } from "./abas-tela";
 import { Estatisticas } from "./telas/estatisticas";
 import { Traducao } from "./telas/ia";
 import { Inicio } from "./telas/inicio";
 import { Perfil } from "./telas/perfil";
-import { Itens } from "./telas/itens";
+import { ItensDaPagina } from "./telas/itens-pagina";
+import { PaginasCriadas } from "./telas/paginas-criadas";
 import { Aparencia, RodapeTela } from "./telas/aparencia";
 import { Autores } from "./telas/autores";
 import { Categorias } from "./telas/categorias";
-import { SecoesTela } from "./telas/secoes";
+import { MenusTela } from "./telas/menus";
 import { IdiomasTela } from "./telas/idiomas";
 import { EmailTela } from "./telas/email";
 import { Lixeira } from "./telas/lixeira";
@@ -63,16 +64,21 @@ export function Painel({ onSair }: { onSair: () => void }) {
   );
 }
 
-// Itens do menu que pertencem a uma seção do site: somem quando ela está desligada e usam o nome dado a ela.
-const SECAO_DO_ITEM: Partial<Record<TelaId, SecaoId>> = { artigo: "publicacoes", atuacao: "atuacao", palestra: "palestras", projeto: "projetos" };
+// Ícone de cada página com itens no menu lateral, pelo tipo.
+const ICONE_TIPO: Record<string, keyof typeof ICONE> = { publicacoes: "livro", trajetoria: "pasta", palestras: "microfone", portfolio: "foguete", galeria: "imagem", produtos: "caixa", repositorio: "pasta" };
 
 function Moldura({ onSair }: { onSair: () => void }) {
-  const { t, idioma } = useT();
-  const { nome: nomeSite, secoes } = useDadosSite();
-  const MENU = MENU_TODO.filter((m) => !secoes || !SECAO_DO_ITEM[m.id] || secaoAtiva(secoes, SECAO_DO_ITEM[m.id]!));
-  const rotuloItem = (m: ItemMenu) => (secoes && SECAO_DO_ITEM[m.id] && secoes.itens[SECAO_DO_ITEM[m.id]!].nome[idioma]) || t[m.rotulo];
-  const marca = useMarcaPainel();
+  const { t } = useT();
+  const { nome: nomeSite } = useDadosSite();
   const { rota } = useRota();
+  // Como os tipos de post no WordPress: cada página que tem itens ganha a sua entrada no menu (abaixo de Páginas).
+  const [comItens, setComItens] = useState<{ id: string; title: string; tipo: string }[]>([]);
+  useEffect(
+    () => void api<{ id: string; title: string; tipo: string }[]>("/admin/paginas").then((l) => setComItens(l.filter((p) => tipoDe(p.tipo)?.itens))).catch(() => {}),
+    [rota.tela, rota.sub],
+  );
+  const rotuloItem = (m: ItemMenu) => t[m.rotulo];
+  const marca = useMarcaPainel();
   const [naoLidas, setNaoLidas] = useState(0);
   // Balão com os submenus de um item fechado, ao passar o mouse (computador), como no WordPress.
   const [balao, setBalao] = useState<{ id: string; top: number } | null>(null);
@@ -106,7 +112,8 @@ function Moldura({ onSair }: { onSair: () => void }) {
             {MENU.map((m) => {
               const ativo = m.id === rota.tela;
               return (
-                <li key={m.id} onMouseEnter={(e) => setBalao(ativo || !m.subs ? null : { id: m.id, top: e.currentTarget.getBoundingClientRect().top })}>
+                <Fragment key={m.id}>
+                <li onMouseEnter={(e) => setBalao(ativo || !m.subs ? null : { id: m.id, top: e.currentTarget.getBoundingClientRect().top })}>
                   <a
                     href={hrefItem(m)}
                     aria-current={ativo ? "page" : undefined}
@@ -136,6 +143,43 @@ function Moldura({ onSair }: { onSair: () => void }) {
                     </ul>
                   )}
                 </li>
+                {m.id === "paginas" &&
+                  comItens.map((p) => {
+                    const ativoP = rota.tela === "itens" && rota.id === p.id;
+                    return (
+                      <li key={p.id}>
+                        <a
+                          href={hrefDe({ tela: "itens", id: p.id })}
+                          aria-current={ativoP ? "page" : undefined}
+                          className={`flex w-full items-center gap-3 whitespace-nowrap rounded-xl px-3 py-[0.45rem] text-left text-sm transition-[background-color,color,transform] duration-150 active:scale-[0.98] ${
+                            ativoP ? "bg-lima font-semibold text-terra-escura shadow-[0_8px_20px_-10px_rgb(196_212_40/0.7)]" : "text-creme/85 hover:bg-papel/10 hover:text-papel"
+                          }`}
+                        >
+                          <Icone nome={ICONE_TIPO[p.tipo] ?? "pasta"} />
+                          <span className="truncate">{p.title}</span>
+                        </a>
+                        {ativoP && (
+                          <ul className="mb-1.5 mt-1 hidden gap-px pl-[2.6rem] md:grid">
+                            {[
+                              { item: undefined, rotulo: t.todos },
+                              { item: "novo", rotulo: t.adicionarNovo },
+                            ].map((s) => (
+                              <li key={s.rotulo}>
+                                <a
+                                  href={hrefDe({ tela: "itens", id: p.id, item: s.item })}
+                                  aria-current={(rota.item === "novo") === (s.item === "novo") ? "page" : undefined}
+                                  className={`block rounded-lg px-2 py-1 text-[0.82rem] ${(rota.item === "novo") === (s.item === "novo") ? "font-semibold text-lima" : "text-creme/75 hover:text-papel"}`}
+                                >
+                                  {s.rotulo}
+                                </a>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </li>
+                    );
+                  })}
+                </Fragment>
               );
             })}
           </ul>
@@ -199,10 +243,10 @@ function Tela() {
   if (tela === "painel") return sub === "estatisticas" ? <Estatisticas /> : <Inicio />;
   if (tela === "materias") return sub === "categorias" ? <Categorias /> : <Materias sub={sub} id={id} />;
   if (tela === "midia") return <Imagens enviar={sub === "enviar"} />;
-  if (tela === "paginas" && PAGINAS.includes(sub as (typeof PAGINAS)[number])) return <Pagina key={sub} chave={sub as (typeof PAGINAS)[number]} />;
-  if ((TIPOS as readonly string[]).includes(tela)) return <Itens key={tela} kind={tela as (typeof TIPOS)[number]} sub={sub} id={id} />;
+  if (tela === "paginas") return <PaginasCriadas sub={sub} id={id} />;
+  if (tela === "itens" && id) return <ItensDaPagina key={id} paginaId={id} item={rota.item} />;
   if (tela === "mensagens") return <Mensagens />;
-  if (tela === "aparencia") return sub === "rodape" ? <RodapeTela /> : sub === "secoes" ? <SecoesTela /> : <Aparencia />;
+  if (tela === "aparencia") return sub === "rodape" ? <RodapeTela /> : sub === "menus" ? <MenusTela /> : <Aparencia />;
   if (tela === "ferramentas") return <Lixeira />;
   if (tela === "usuarios") return sub === "autores" ? <Autores /> : <Perfil />;
   if (tela === "configuracoes") return sub === "ia" ? <Traducao /> : sub === "idiomas" ? <IdiomasTela /> : sub === "email" ? <EmailTela /> : <Pagina key="site" chave="site" />;
