@@ -2,10 +2,10 @@ import type { Route } from "./+types/pagina-item";
 import { api, qLang, tituloSite, type Item, type Pagina } from "../api";
 import { langDoCaminho } from "../i18n";
 import Projeto from "../modelos/projeto";
-import { ProdutoPagina } from "../modelos/produtos";
+import { ItemPagina } from "../modelos/produtos";
 import { semPagina } from "./pagina";
 
-/** Página própria de um item (portfólio e produtos): o item e, no portfólio, alguns outros da mesma página. */
+/** Página própria de um item (portfólio, produtos, eventos e cursos): o item e, no portfólio, alguns outros da mesma página. */
 export async function clientLoader({ params, request }: Route.ClientLoaderArgs) {
   const url = new URL(request.url);
   const q = qLang(langDoCaminho(url.pathname));
@@ -24,6 +24,6 @@ export function meta({ loaderData, matches }: Route.MetaArgs): { title: string }
 }
 
 export default function ItemDaPagina({ loaderData: { pagina, item, outros } }: Route.ComponentProps) {
-  if (pagina.tipo === "produtos") return <ProdutoPagina key={item.id} pagina={pagina} it={item} />;
+  if (pagina.tipo !== "portfolio") return <ItemPagina key={item.id} pagina={pagina} it={item} />;
   return <Projeto key={item.id} pagina={pagina} it={item} outros={outros} />;
 }

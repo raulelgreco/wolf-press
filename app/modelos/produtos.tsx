@@ -1,13 +1,13 @@
 import { Link } from "react-router";
-import { enderecoItem, mediaUrl, type Item, type Pagina, type PropsModelo } from "../api";
+import { enderecoItem, fmtPeriodo, mediaUrl, type Item, type Pagina, type PropsModelo } from "../api";
 import { useT } from "../i18n";
 import { Markdown } from "../markdown";
 import { Reveal } from "../components/reveal";
 import { Titulo, Vazio } from "../components/titulo";
 import { linkDoBotao } from "../tipos";
 
-/** Botão de compra/WhatsApp do produto; some se o link não for válido. */
-function Botao({ it, className = "" }: { it: Item; className?: string }) {
+/** Botão do item (compra, inscrição, WhatsApp); some se o link não for válido. */
+export function Botao({ it, className = "" }: { it: Item; className?: string }) {
   const href = linkDoBotao(it.extra.botao?.link ?? "");
   if (!href || !it.extra.botao?.rotulo) return null;
   return (
@@ -54,9 +54,10 @@ export default function Produtos({ pagina, itens }: PropsModelo) {
   );
 }
 
-/** Página de um produto: fotos, preço, botão e descrição. */
-export function ProdutoPagina({ pagina, it }: { pagina: Pagina; it: Item }) {
-  const { t, to } = useT();
+/** Página própria de um item (produto, evento, curso): fotos, data e local, preço, botão e descrição. */
+export function ItemPagina({ pagina, it }: { pagina: Pagina; it: Item }) {
+  const { to, locale } = useT();
+  const quando = it.date ? fmtPeriodo(it.date, it.extra.fim, locale) : "";
   const fotos = [it.image, ...(it.extra.galeria ?? [])].filter((x): x is string => !!x);
   return (
     <article className="container-site pb-16 pt-8 sm:pt-12">
@@ -72,6 +73,7 @@ export function ProdutoPagina({ pagina, it }: { pagina: Pagina; it: Item }) {
         <div className="grid content-start gap-4">
           <h1 className="text-[clamp(2.2rem,5vw,4rem)] font-bold leading-[0.95] tracking-[-0.03em] text-balance">{it.title}</h1>
           {it.subtitle && <p className="text-lg text-terra">{it.subtitle}</p>}
+          {(quando || it.place) && <p className="font-semibold text-mar-escuro">{[quando, it.place].filter(Boolean).join(" · ")}</p>}
           {it.extra.preco && <p className="text-2xl font-bold text-mar-escuro">{it.extra.preco}</p>}
           <Botao it={it} className="w-fit" />
           {it.body && <Markdown source={it.body} className="prosa mt-4" />}

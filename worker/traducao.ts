@@ -25,7 +25,7 @@ const CAMPOS_ITEM: Record<string, string[]> = {
   projeto: ["title", "subtitle", "body"],
 };
 // Itens das páginas da B4: pelo tipo da página dona (os das páginas de hoje seguem o kind antigo).
-const CAMPOS_TIPO: Record<string, string[]> = {
+export const CAMPOS_TIPO: Record<string, string[]> = {
   publicacoes: ["body"],
   trajetoria: CAMPOS_ITEM.atuacao!,
   palestras: CAMPOS_ITEM.palestra!,
@@ -33,6 +33,17 @@ const CAMPOS_TIPO: Record<string, string[]> = {
   galeria: ["subtitle"],
   produtos: ["title", "subtitle", "body"],
   repositorio: ["title", "subtitle", "body"],
+  // Leva 2. Datas nunca: a tradução estragaria o aaaa-mm-dd que o site ordena e formata.
+  equipe: ["title", "subtitle", "body"],
+  servicos: ["title", "subtitle", "body"],
+  planos: ["title", "subtitle", "body"],
+  perguntas: ["title", "body"],
+  depoimentos: ["subtitle", "body"],
+  eventos: ["title", "subtitle", "place", "body"],
+  cursos: ["title", "subtitle", "place", "body"],
+  linhadotempo: ["title", "body"],
+  institucional: ["title", "subtitle", "body"],
+  clientes: ["title"],
 };
 const CAMPOS_PAGINA: Record<string, string[]> = {
   site: ["tagline", "intro"],

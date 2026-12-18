@@ -66,6 +66,7 @@ export const ItemInput = z.object({
       preco: text(40).optional(),
       botao: z.strictObject({ rotulo: text(40), link: text(300) }).optional(),
       categoria: text(60).optional(),
+      destaque: z.boolean().optional(),
     })
     .default({}),
 });

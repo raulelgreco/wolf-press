@@ -170,3 +170,15 @@ describe("correções da revisão final (B4 leva 1)", () => {
     expect(r.status).toBe(400);
   });
 });
+
+describe("leva 2: campo destaque", () => {
+  it("destaque só aceita sim/não e volta no item", async () => {
+    const cookie = await login();
+    const { id } = (await (await api("/admin/paginas", { method: "POST", headers: { cookie }, body: JSON.stringify({ slug: "planos-l2", tipo: "planos", modelo: "colunas", title: "Planos" }) })).json()) as { id: string };
+    const ok = await api(`/admin/paginas/${id}/itens`, { method: "POST", headers: { cookie }, body: JSON.stringify({ title: "Pro", extra: { destaque: true, preco: "R$ 99" } }) });
+    expect(ok.status).toBe(201);
+    const l = (await (await api(`/admin/paginas/${id}/itens`, { headers: { cookie } })).json()) as { extra: { destaque?: boolean } }[];
+    expect(l[0]!.extra.destaque).toBe(true);
+    expect((await api(`/admin/paginas/${id}/itens`, { method: "POST", headers: { cookie }, body: JSON.stringify({ title: "X", extra: { destaque: "sim" } }) })).status).toBe(400);
+  });
+});

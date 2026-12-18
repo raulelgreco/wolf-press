@@ -9,6 +9,8 @@ import { hrefDe } from "../menu";
 import { useRota } from "../rota";
 import type { Textos } from "../textos";
 
+/** Tipos cuja data é de calendário (o site ordena e separa por ela). */
+const DATA_DE_CALENDARIO = new Set(["eventos", "cursos"]);
 const ITEM_VAZIO = { title: "", subtitle: "", place: "", date: "", url: "", image: null as string | null, body: "", sort: 0, published: true, slug: "", seo: SEO_VAZIO, tipo: "" as Item["tipo"], extra: {} as Item["extra"] };
 type ItemEdit = typeof ITEM_VAZIO & { id?: string };
 
@@ -125,7 +127,7 @@ function EditorItemPagina({ pagina, inicial, onFim }: { pagina: Pagina; inicial:
     <Campo key={c} label={rotulo} erro={campos[c]} dica={c === "url" ? t.comecaHttps : undefined}>
       <input
         className="campo"
-        type={c === "url" ? "url" : c === "date" && pagina.tipo === "palestras" && !e_.tipo ? "date" : "text"}
+        type={c === "url" ? "url" : c === "date" && ((pagina.tipo === "palestras" && !e_.tipo) || DATA_DE_CALENDARIO.has(pagina.tipo)) ? "date" : "text"}
         value={e_[c]}
         onChange={(ev) => set(c, ev.target.value)}
       />
@@ -176,6 +178,19 @@ function EditorItemPagina({ pagina, inicial, onFim }: { pagina: Pagina; inicial:
             <NovaFoto rotulo={t.maisFotos} onEscolher={(v) => setExtra({ galeria: [...galeria, v] })} />
           )}
         </fieldset>
+      );
+    if (c === "fim")
+      return (
+        <Campo key={c} label={rotulo} erro={campos["extra.fim"]}>
+          <input className="campo" type={DATA_DE_CALENDARIO.has(pagina.tipo) ? "date" : "text"} maxLength={40} value={e_.extra.fim ?? ""} onChange={(ev) => setExtra({ fim: ev.target.value })} />
+        </Campo>
+      );
+    if (c === "destaque")
+      return (
+        <label key={c} className="flex items-center gap-2 text-sm font-semibold text-terra-escura">
+          <input type="checkbox" checked={!!e_.extra.destaque} onChange={(ev) => setExtra({ destaque: ev.target.checked })} />
+          {rotulo}
+        </label>
       );
     if (c === "arquivo") return <CampoArquivo key={c} label={rotulo} value={e_.extra.arquivo ?? null} onChange={(v) => setExtra({ arquivo: v })} />;
     return null;

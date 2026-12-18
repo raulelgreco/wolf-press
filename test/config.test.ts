@@ -124,6 +124,47 @@ describe("itensDoMenu", () => {
   });
 });
 
+describe("tipos da leva 2", () => {
+  it("todo tipo com itens tem campos para traduzir", async () => {
+    const { TIPOS_PAGINA } = await import("../app/tipos");
+    const { CAMPOS_TIPO } = await import("../worker/traducao");
+    for (const t of TIPOS_PAGINA) if (t.itens) expect(CAMPOS_TIPO[t.id], t.id).toBeTruthy();
+  });
+  it("data impossível no formato aaaa-mm-dd não derruba a página", async () => {
+    const { fmtDia, fmtPeriodo } = await import("../app/api");
+    expect(fmtDia("2026-13-01")).toBe("2026-13-01");
+    expect(fmtPeriodo("2026-00-10", "2026-01-05")).toMatch(/^2026-00-10 – /);
+  });
+  it("todo par tipo/modelo do registro tem desenho no site", async () => {
+    const { TIPOS_PAGINA } = await import("../app/tipos");
+    const { MODELOS } = await import("../app/routes/pagina");
+    for (const t of TIPOS_PAGINA) for (const m of t.modelos) expect(MODELOS[`${t.id}/${m.id}`], `${t.id}/${m.id}`).toBeTypeOf("function");
+  });
+  it("separarEventos divide pela data de hoje; sem data ou data inválida fica em próximos", async () => {
+    const { separarEventos } = await import("../app/tipos");
+    const ev = (date: string, fim = "") => ({ date, extra: { fim } });
+    const r = separarEventos([ev("2026-12-01"), ev("2027-01-10"), ev(""), ev("março"), ev("2026-12-10", "2026-12-20"), ev("2026-12-18")], "2026-12-18");
+    expect(r.proximos.map((e) => e.date)).toEqual(["2026-12-10", "2026-12-18", "2027-01-10", "", "março"]);
+    expect(r.realizados.map((e) => e.date)).toEqual(["2026-12-01"]);
+  });
+  it("linhasDoPlano: uma linha por item, sem vazias e sem marcador", async () => {
+    const { linhasDoPlano } = await import("../app/tipos");
+    expect(linhasDoPlano("- Suporte\n\n* E-mail  \n  Site pronto\n")).toEqual(["Suporte", "E-mail", "Site pronto"]);
+    expect(linhasDoPlano("")).toEqual([]);
+  });
+  it("os 10 tipos existem, com modelo e nomes nos 4 idiomas", async () => {
+    const { tipoDe } = await import("../app/tipos");
+    for (const id of ["equipe", "servicos", "planos", "perguntas", "depoimentos", "eventos", "cursos", "linhadotempo", "institucional", "clientes"]) {
+      const t = tipoDe(id);
+      expect(t, id).toBeTruthy();
+      expect(t!.modelos.length, id).toBeGreaterThan(0);
+      for (const l of ["pt", "en", "it", "es"] as const) expect(t!.nome[l] && t!.descricao[l], `${id} ${l}`).toBeTruthy();
+    }
+    expect((tipoDe("eventos")!.itens || { paginaPropria: null }).paginaPropria).toBe(true);
+    expect((tipoDe("equipe")!.itens || { paginaPropria: null }).paginaPropria).toBe(false);
+  });
+});
+
 describe("camposDoItem", () => {
   it("dá os campos do tipo na ordem do registro, com o rótulo no idioma do painel", async () => {
     const { camposDoItem } = await import("../app/tipos");

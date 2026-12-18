@@ -2,10 +2,11 @@
  * Tipos de página (B4): o tipo diz quais campos os itens da página têm no painel e com que nome;
  * o modelo diz o desenho no site. Um tipo novo é só uma combinação de campos e modelos.
  * Leva 1: os tipos das páginas do primeiro site + portfólio, galeria, produtos, repositório e texto livre.
+ * Leva 2: equipe, serviços, planos, perguntas, depoimentos, eventos, cursos, linha do tempo, institucional e clientes.
  */
 export type Idioma = "pt" | "en" | "it" | "es";
 export type Nomes = Record<Idioma, string>;
-export type Campo = "subtitle" | "place" | "date" | "fim" | "url" | "image" | "galeria" | "arquivo" | "preco" | "botao" | "body" | "categoria" | "tipo";
+export type Campo = "subtitle" | "place" | "date" | "fim" | "url" | "image" | "galeria" | "arquivo" | "preco" | "botao" | "body" | "categoria" | "tipo" | "destaque";
 export type TipoPagina = {
   id: string;
   nome: Nomes;
@@ -21,6 +22,7 @@ const M = {
   lista: n("Lista", "List", "Elenco", "Lista"),
   grade: n("Grade", "Grid", "Griglia", "Cuadrícula"),
   mosaico: n("Mosaico", "Masonry", "Mosaico", "Mosaico"),
+  cartoes: n("Cartões", "Cards", "Schede", "Tarjetas"),
 };
 const C = {
   texto: n("Texto", "Text", "Testo", "Texto"),
@@ -28,6 +30,12 @@ const C = {
   link: n("Link", "Link", "Link", "Enlace"),
   categoria: n("Categoria", "Category", "Categoria", "Categoría"),
   data: n("Data", "Date", "Data", "Fecha"),
+  resumo: n("Resumo", "Summary", "Sintesi", "Resumen"),
+  descricao: n("Descrição", "Description", "Descrizione", "Descripción"),
+  foto: n("Foto", "Photo", "Foto", "Foto"),
+  inscricao: n("Botão de inscrição (WhatsApp ou link)", "Sign-up button (WhatsApp or link)", "Pulsante d'iscrizione (WhatsApp o link)", "Botón de inscripción (WhatsApp o enlace)"),
+  botao: n("Botão (WhatsApp ou link)", "Button (WhatsApp or link)", "Pulsante (WhatsApp o link)", "Botón (WhatsApp o enlace)"),
+  fim: n("Data final", "End date", "Data di fine", "Fecha final"),
 };
 
 export const TIPOS_PAGINA: TipoPagina[] = [
@@ -180,6 +188,136 @@ export const TIPOS_PAGINA: TipoPagina[] = [
     modelos: [{ id: "lista", nome: M.lista }],
   },
   {
+    id: "equipe",
+    nome: n("Equipe", "Team", "Squadra", "Equipo"),
+    descricao: n("Pessoas com foto, cargo e uma breve apresentação.", "People with photo, role and a short bio.", "Persone con foto, ruolo e breve presentazione.", "Personas con foto, cargo y una breve presentación."),
+    itens: {
+      nome: n("Pessoa", "Person", "Persona", "Persona"),
+      campos: { subtitle: n("Cargo", "Role", "Ruolo", "Cargo"), image: C.foto, categoria: n("Área ou setor", "Area or department", "Area o reparto", "Área o sector"), url: n("Link (perfil ou site)", "Link (profile or website)", "Link (profilo o sito)", "Enlace (perfil o sitio)"), body: n("Apresentação", "Bio", "Presentazione", "Presentación") },
+      paginaPropria: false,
+    },
+    modelos: [
+      { id: "grade", nome: M.grade },
+      { id: "lista", nome: M.lista },
+    ],
+  },
+  {
+    id: "servicos",
+    nome: n("Serviços", "Services", "Servizi", "Servicios"),
+    descricao: n("O que a empresa faz, com imagem, descrição e botão.", "What the business does, with image, description and button.", "Cosa fa l'azienda, con immagine, descrizione e pulsante.", "Lo que hace la empresa, con imagen, descripción y botón."),
+    itens: {
+      nome: n("Serviço", "Service", "Servizio", "Servicio"),
+      campos: { subtitle: C.resumo, image: C.imagem, preco: n("Preço (opcional)", "Price (optional)", "Prezzo (facoltativo)", "Precio (opcional)"), botao: C.botao, body: C.descricao },
+      paginaPropria: false,
+    },
+    modelos: [
+      { id: "cartoes", nome: M.cartoes },
+      { id: "lista", nome: M.lista },
+    ],
+  },
+  {
+    id: "planos",
+    nome: n("Planos e preços", "Plans and pricing", "Piani e prezzi", "Planes y precios"),
+    descricao: n("Planos lado a lado, com preço, o que inclui e um em destaque.", "Plans side by side, with price, what's included and one highlighted.", "Piani affiancati, con prezzo, cosa include e uno in evidenza.", "Planes lado a lado, con precio, qué incluye y uno destacado."),
+    itens: {
+      nome: n("Plano", "Plan", "Piano", "Plan"),
+      campos: {
+        subtitle: n("Para quem é", "Who it's for", "Per chi è", "Para quién es"),
+        preco: n("Preço", "Price", "Prezzo", "Precio"),
+        body: n("O que inclui (uma linha por item)", "What's included (one line per item)", "Cosa include (una riga per voce)", "Qué incluye (una línea por ítem)"),
+        botao: C.botao,
+        destaque: n("Plano em destaque", "Highlighted plan", "Piano in evidenza", "Plan destacado"),
+      },
+      paginaPropria: false,
+    },
+    modelos: [{ id: "colunas", nome: n("Colunas", "Columns", "Colonne", "Columnas") }],
+  },
+  {
+    id: "perguntas",
+    nome: n("Perguntas frequentes", "FAQ", "Domande frequenti", "Preguntas frecuentes"),
+    descricao: n("Perguntas e respostas que abrem ao clicar.", "Questions and answers that open on click.", "Domande e risposte che si aprono al clic.", "Preguntas y respuestas que se abren al hacer clic."),
+    itens: { nome: n("Pergunta", "Question", "Domanda", "Pregunta"), campos: { body: n("Resposta", "Answer", "Risposta", "Respuesta"), categoria: n("Assunto", "Topic", "Argomento", "Tema") }, paginaPropria: false },
+    modelos: [
+      { id: "sanfona", nome: n("Abrir e fechar", "Accordion", "Fisarmonica", "Acordeón") },
+      { id: "lista", nome: n("Tudo aberto", "All open", "Tutto aperto", "Todo abierto") },
+    ],
+  },
+  {
+    id: "depoimentos",
+    nome: n("Depoimentos", "Testimonials", "Testimonianze", "Testimonios"),
+    descricao: n("O que clientes, alunos ou parceiros dizem.", "What clients, students or partners say.", "Cosa dicono clienti, studenti o partner.", "Lo que dicen clientes, alumnos o socios."),
+    itens: { nome: n("Depoimento", "Testimonial", "Testimonianza", "Testimonio"), campos: { body: n("Depoimento", "Testimonial", "Testimonianza", "Testimonio"), subtitle: n("Cargo e empresa", "Role and company", "Ruolo e azienda", "Cargo y empresa"), image: C.foto }, paginaPropria: false },
+    modelos: [
+      { id: "grade", nome: M.grade },
+      { id: "lista", nome: M.lista },
+    ],
+  },
+  {
+    id: "eventos",
+    nome: n("Eventos", "Events", "Eventi", "Eventos"),
+    descricao: n("Agenda com data, local e inscrição; os já realizados ficam separados.", "Schedule with date, place and sign-up; past events are kept apart.", "Agenda con data, luogo e iscrizione; quelli passati restano a parte.", "Agenda con fecha, lugar e inscripción; los pasados quedan aparte."),
+    itens: {
+      nome: n("Evento", "Event", "Evento", "Evento"),
+      campos: { date: C.data, fim: C.fim, place: n("Local", "Place", "Luogo", "Lugar"), subtitle: C.resumo, image: C.imagem, categoria: C.categoria, botao: C.inscricao, body: C.descricao },
+      paginaPropria: true,
+    },
+    modelos: [
+      { id: "lista", nome: M.lista },
+      { id: "grade", nome: M.grade },
+    ],
+  },
+  {
+    id: "cursos",
+    nome: n("Cursos", "Courses", "Corsi", "Cursos"),
+    descricao: n("Cursos com início, duração, preço e inscrição, cada um com página própria.", "Courses with start date, length, price and sign-up, each with its own page.", "Corsi con inizio, durata, prezzo e iscrizione, ognuno con pagina propria.", "Cursos con inicio, duración, precio e inscripción, cada uno con página propia."),
+    itens: {
+      nome: n("Curso", "Course", "Corso", "Curso"),
+      campos: {
+        subtitle: C.resumo,
+        date: n("Início", "Start", "Inizio", "Inicio"),
+        fim: C.fim,
+        place: n("Modalidade ou local", "Format or place", "Modalità o luogo", "Modalidad o lugar"),
+        preco: n("Preço", "Price", "Prezzo", "Precio"),
+        image: C.imagem,
+        categoria: C.categoria,
+        botao: C.inscricao,
+        body: n("Conteúdo do curso", "Course content", "Contenuti del corso", "Contenido del curso"),
+      },
+      paginaPropria: true,
+    },
+    modelos: [
+      { id: "grade", nome: M.grade },
+      { id: "lista", nome: M.lista },
+    ],
+  },
+  {
+    id: "linhadotempo",
+    nome: n("Linha do tempo", "Timeline", "Cronologia", "Línea de tiempo"),
+    descricao: n("Marcos em ordem, com ano, texto e foto.", "Milestones in order, with year, text and photo.", "Tappe in ordine, con anno, testo e foto.", "Hitos en orden, con año, texto y foto."),
+    itens: { nome: n("Marco", "Milestone", "Tappa", "Hito"), campos: { date: n("Ano ou data", "Year or date", "Anno o data", "Año o fecha"), body: C.texto, image: C.imagem }, paginaPropria: false },
+    modelos: [{ id: "vertical", nome: n("Vertical", "Vertical", "Verticale", "Vertical") }],
+  },
+  {
+    id: "institucional",
+    nome: n("Institucional", "About the company", "Istituzionale", "Institucional"),
+    descricao: n("Blocos de texto com imagem: quem somos, missão, valores.", "Text blocks with image: who we are, mission, values.", "Blocchi di testo con immagine: chi siamo, missione, valori.", "Bloques de texto con imagen: quiénes somos, misión, valores."),
+    itens: { nome: n("Bloco", "Block", "Blocco", "Bloque"), campos: { subtitle: n("Frase curta", "Short line", "Frase breve", "Frase corta"), image: C.imagem, body: C.texto, botao: C.botao }, paginaPropria: false },
+    modelos: [
+      { id: "alternado", nome: n("Texto e imagem alternados", "Alternating text and image", "Testo e immagine alternati", "Texto e imagen alternados") },
+      { id: "cartoes", nome: M.cartoes },
+    ],
+  },
+  {
+    id: "clientes",
+    nome: n("Clientes e parceiros", "Clients and partners", "Clienti e partner", "Clientes y socios"),
+    descricao: n("Logotipos com link para o site de cada um.", "Logos linking to each one's website.", "Loghi con link al sito di ognuno.", "Logotipos con enlace al sitio de cada uno."),
+    itens: { nome: n("Cliente ou parceiro", "Client or partner", "Cliente o partner", "Cliente o socio"), campos: { image: n("Logotipo", "Logo", "Logo", "Logotipo"), url: n("Site", "Website", "Sito", "Sitio"), categoria: n("Grupo (ex.: Clientes, Parceiros)", "Group (e.g. Clients, Partners)", "Gruppo (es.: Clienti, Partner)", "Grupo (ej.: Clientes, Socios)") }, paginaPropria: false },
+    modelos: [
+      { id: "logos", nome: n("Grade de logotipos", "Logo grid", "Griglia di loghi", "Cuadrícula de logotipos") },
+      { id: "faixa", nome: n("Faixa", "Strip", "Fascia", "Franja") },
+    ],
+  },
+  {
     id: "contato",
     nome: n("Contato", "Contact", "Contatti", "Contacto"),
     descricao: n("Texto e formulário; as mensagens chegam em Mensagens.", "Text and form; messages arrive in Messages.", "Testo e modulo; i messaggi arrivano in Messaggi.", "Texto y formulario; los mensajes llegan a Mensajes."),
@@ -204,6 +342,30 @@ export function camposDoItem(tipo: string, idioma: Idioma): { campo: Campo; rotu
 }
 
 export const tipoDe = (id: string) => TIPOS_PAGINA.find((t) => t.id === id);
+
+const ISO = /^\d{4}-\d{2}-\d{2}$/;
+/**
+ * Eventos: realizados = terminaram antes de hoje (data final, ou a data se não houver), do mais recente ao mais antigo.
+ * Próximos = o resto, por data; sem data ou com data em texto livre ficam no fim, na ordem do painel.
+ */
+export function separarEventos<T extends { date: string; extra: { fim?: string } }>(itens: T[], hoje: string) {
+  const termina = (e: T) => (ISO.test(e.extra.fim ?? "") ? e.extra.fim! : e.date);
+  const realizados = itens.filter((e) => ISO.test(e.date) && termina(e) < hoje).sort((a, b) => b.date.localeCompare(a.date));
+  const proximos = itens
+    .filter((e) => !realizados.includes(e))
+    .sort((a, b) => {
+      const [x, y] = [ISO.test(a.date), ISO.test(b.date)];
+      return x && y ? a.date.localeCompare(b.date) : Number(y) - Number(x);
+    });
+  return { proximos, realizados };
+}
+
+/** "O que inclui" de um plano: uma linha por item, sem linhas vazias nem marcador de lista. */
+export const linhasDoPlano = (texto: string) =>
+  texto
+    .split("\n")
+    .map((l) => l.trim().replace(/^[-*•]\s*/, "").trim())
+    .filter(Boolean);
 
 /** Link do botão de produto: número (WhatsApp) → wa.me; https mantém; qualquer outra coisa → "" (botão some). */
 export function linkDoBotao(link: string): string {

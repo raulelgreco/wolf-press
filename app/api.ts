@@ -52,7 +52,7 @@ export type Item = {
   seo: Seo | null;
   tipo: "" | "artigo" | "evento" | "livro" | "capitulo" | "academico" | "area" | "trabalho" | "catalogo" | "info";
   pagina_id?: string | null;
-  extra: { fim?: string; galeria?: string[]; arquivo?: string | null; preco?: string; botao?: { rotulo: string; link: string }; categoria?: string };
+  extra: { fim?: string; galeria?: string[]; arquivo?: string | null; preco?: string; botao?: { rotulo: string; link: string }; categoria?: string; destaque?: boolean };
 };
 
 /** Página criada no painel (B4); o tipo e o modelo escolhem o desenho (app/tipos.ts, app/modelos/). */
@@ -115,7 +115,12 @@ export const fmtData = (
 
 /** "2026-03-14" → "14 de março de 2026"; outros formatos (ex.: "2025") ficam como estão. */
 export const fmtDia = (s: string, locale = "pt-BR") =>
-  /^\d{4}-\d{2}-\d{2}$/.test(s) ? fmtData(`${s}T12:00:00Z`, { dateStyle: "long" }, locale) : s;
+  // Data impossível (mês 13) ficaria "Invalid Date" e derrubaria a página: mostra como foi escrita.
+  /^\d{4}-\d{2}-\d{2}$/.test(s) && !isNaN(Date.parse(`${s}T12:00:00Z`)) ? fmtData(`${s}T12:00:00Z`, { dateStyle: "long" }, locale) : s;
+
+/** Período "14 de março de 2027 – 16 de março de 2027"; só a data de início se não houver data final. */
+export const fmtPeriodo = (inicio: string, fim: string | undefined, locale = "pt-BR") =>
+  [inicio, fim && fim !== inicio ? fim : ""].filter(Boolean).map((d) => fmtDia(d, locale)).join(" – ");
 
 /** Parâmetro de idioma para a API a partir do :lang da rota ("" em português). */
 export const qLang = (lang: string | undefined, sep: "?" | "&" = "?") =>
