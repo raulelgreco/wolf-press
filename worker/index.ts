@@ -10,7 +10,8 @@ import { aplicar, invalidar, pendentes, rodarPendentes, traduzirTudo, type Kind 
 import { resumirETraduzir, resumosPendentes } from "./resumo";
 import { enviarSmtp, montarMensagem } from "./email";
 import { paginaComSeo, robots, sitemap } from "./seo";
-import { ESQUEMAS, lerConfig, type ChaveConfig, dadosSmtp } from "./config";
+import { secaoAtiva } from "../app/secoes";
+import { ESQUEMAS, lerConfig, type ChaveConfig, type Config, dadosSmtp } from "./config";
 import { isbot } from "isbot";
 import { aparelhoDe, caminhoValido, curtidasPublicas, diaBrasil, origemDe } from "./estatisticas";
 import { ContactInput, NOME_ASSUNTO, ItemInput, KINDS, LoginInput, PageInput, PostInput, type Kind, type PageKey, AuthorInput } from "./schemas";
@@ -266,6 +267,7 @@ app.get("/media/:id", async (c) => {
 app.post("/contact", async (c) => {
   const data = await body(c, ContactInput);
   if (data instanceof Response) return data;
+  if (!secaoAtiva((await lerConfig(c.env.DB)).secoes, "contato")) return fail(c, 404, "Formulário desligado");
   if (await limited(c, "contact", 5, 60 * 60_000)) return fail(c, 429, "Muitas mensagens seguidas. Tente mais tarde.");
   if (data.website) return c.json({ ok: true }); // robô: finge que deu certo
   await c.env.DB.prepare("INSERT INTO messages (id, name, email, subject, body, created_at) VALUES (?, ?, ?, ?, ?, ?)")
@@ -391,6 +393,9 @@ async function savePost(c: Ctx, id: string | null) {
   const db = c.env.DB;
   const old = id ? await db.prepare("SELECT published_at, author_id FROM posts WHERE id = ?").bind(id).first<PostRow>() : null;
   if (id && !old) return fail(c, 404, "Matéria não encontrada");
+  const cat = d.tema === null ? null : (await lerConfig(db)).categorias.lista.find((x) => x.chave === d.tema);
+  if (d.tema === null ? d.subtema !== null : !cat || (d.subtema !== null && !cat.subtemas.some((s) => s.chave === d.subtema)))
+    return fail(c, 400, "Confira os campos destacados", { subtema: "Tema ou subtema inválido" });
   let autor = d.authorId === undefined ? (old?.author_id ?? null) : d.authorId;
   if (autor && !(await db.prepare("SELECT 1 FROM authors WHERE id = ?").bind(autor).first())) {
     // O autor que a matéria já tinha foi excluído (ex.: ela estava na lixeira): volta ao padrão. Autor novo inexistente: erro.
@@ -598,6 +603,17 @@ app.put("/admin/config/:chave", async (c) => {
   if (!Object.hasOwn(ESQUEMAS, chave)) return fail(c, 404, "Configuração não encontrada");
   const d = await body(c, ESQUEMAS[chave as ChaveConfig]);
   if (d instanceof Response) return d;
+  if (chave === "categorias") {
+    // Não deixa sumir categoria ou subcategoria que alguma matéria (lixeira inclusive) ainda usa.
+    const pares = (d as Config["categorias"]).lista.flatMap((x) => [[x.chave, ""], ...x.subtemas.map((s) => [x.chave, s.chave])]);
+    const emUso = await c.env.DB.prepare(
+      `SELECT count(*) AS n FROM (SELECT tema, subtema FROM posts UNION ALL SELECT data->>'tema', data->>'subtema' FROM trash WHERE kind = 'post') p
+       WHERE p.tema IS NOT NULL AND NOT EXISTS (SELECT 1 FROM json_each(?) j WHERE j.value->>0 = p.tema AND j.value->>1 = coalesce(p.subtema, ''))`,
+    )
+      .bind(JSON.stringify(pares))
+      .first<{ n: number }>();
+    if (emUso?.n) return fail(c, 409, "Há matérias usando o que foi removido; troque a categoria delas antes", { emUso: emUso.n });
+  }
   await c.env.DB.prepare("INSERT INTO config (key, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at")
     .bind(chave, JSON.stringify(d), now())
     .run();

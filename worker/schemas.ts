@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { CHAVES_TEMAS } from "../app/temas";
 
 export const KINDS = ["artigo", "atuacao", "palestra", "projeto"] as const;
 export type Kind = (typeof KINDS)[number];
@@ -40,9 +39,6 @@ export const PostInput = z.object({
   seo: Seo,
   // Autor da matéria: null = o autor padrão; ausente = mantém o que já tinha (edição rápida não manda).
   authorId: z.uuid().nullable().optional(),
-}).refine((d) => (d.tema === null ? d.subtema === null : !!CHAVES_TEMAS[d.tema] && (d.subtema === null || CHAVES_TEMAS[d.tema]!.includes(d.subtema))), {
-  message: "Tema ou subtema inválido",
-  path: ["subtema"],
 });
 
 export const ItemInput = z.object({

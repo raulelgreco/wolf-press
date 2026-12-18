@@ -4,7 +4,8 @@ import { LoboReporter, NOME_SISTEMA } from "../components/wolf-press";
 import { Emblema, useMarcaPainel } from "../components/identidade";
 import { api } from "../api";
 import { useT } from "./idioma";
-import { hrefDe, MENU, PAGINAS, TIPOS, type ItemMenu } from "./menu";
+import { hrefDe, MENU as MENU_TODO, PAGINAS, TIPOS, type ItemMenu, type TelaId } from "./menu";
+import { secaoAtiva, type SecaoId } from "../secoes";
 import { RotaPainel, useRota } from "./rota";
 import { AbasTela } from "./abas-tela";
 import { Estatisticas } from "./telas/estatisticas";
@@ -14,6 +15,8 @@ import { Perfil } from "./telas/perfil";
 import { Itens } from "./telas/itens";
 import { Aparencia, RodapeTela } from "./telas/aparencia";
 import { Autores } from "./telas/autores";
+import { Categorias } from "./telas/categorias";
+import { SecoesTela } from "./telas/secoes";
 import { IdiomasTela } from "./telas/idiomas";
 import { EmailTela } from "./telas/email";
 import { Lixeira } from "./telas/lixeira";
@@ -60,9 +63,14 @@ export function Painel({ onSair }: { onSair: () => void }) {
   );
 }
 
+// Itens do menu que pertencem a uma seção do site: somem quando ela está desligada e usam o nome dado a ela.
+const SECAO_DO_ITEM: Partial<Record<TelaId, SecaoId>> = { artigo: "publicacoes", atuacao: "atuacao", palestra: "palestras", projeto: "projetos" };
+
 function Moldura({ onSair }: { onSair: () => void }) {
-  const { t } = useT();
-  const { nome: nomeSite } = useDadosSite();
+  const { t, idioma } = useT();
+  const { nome: nomeSite, secoes } = useDadosSite();
+  const MENU = MENU_TODO.filter((m) => !secoes || !SECAO_DO_ITEM[m.id] || secaoAtiva(secoes, SECAO_DO_ITEM[m.id]!));
+  const rotuloItem = (m: ItemMenu) => (secoes && SECAO_DO_ITEM[m.id] && secoes.itens[SECAO_DO_ITEM[m.id]!].nome[idioma]) || t[m.rotulo];
   const marca = useMarcaPainel();
   const { rota } = useRota();
   const [naoLidas, setNaoLidas] = useState(0);
@@ -107,7 +115,7 @@ function Moldura({ onSair }: { onSair: () => void }) {
                     }`}
                   >
                     <Icone nome={m.icone} />
-                    {t[m.rotulo]}
+                    {rotuloItem(m)}
                     {m.bolha && naoLidas > 0 && (
                       <span className="ml-auto rounded-full bg-[#d4583f] px-1.5 text-[0.7rem] font-bold leading-[1.15rem] text-papel tabular-nums">{naoLidas}</span>
                     )}
@@ -189,12 +197,12 @@ function Tela() {
   const { rota } = useRota();
   const { tela, sub, id } = rota;
   if (tela === "painel") return sub === "estatisticas" ? <Estatisticas /> : <Inicio />;
-  if (tela === "materias") return <Materias sub={sub} id={id} />;
+  if (tela === "materias") return sub === "categorias" ? <Categorias /> : <Materias sub={sub} id={id} />;
   if (tela === "midia") return <Imagens enviar={sub === "enviar"} />;
   if (tela === "paginas" && PAGINAS.includes(sub as (typeof PAGINAS)[number])) return <Pagina key={sub} chave={sub as (typeof PAGINAS)[number]} />;
   if ((TIPOS as readonly string[]).includes(tela)) return <Itens key={tela} kind={tela as (typeof TIPOS)[number]} sub={sub} id={id} />;
   if (tela === "mensagens") return <Mensagens />;
-  if (tela === "aparencia") return sub === "rodape" ? <RodapeTela /> : <Aparencia />;
+  if (tela === "aparencia") return sub === "rodape" ? <RodapeTela /> : sub === "secoes" ? <SecoesTela /> : <Aparencia />;
   if (tela === "ferramentas") return <Lixeira />;
   if (tela === "usuarios") return sub === "autores" ? <Autores /> : <Perfil />;
   if (tela === "configuracoes") return sub === "ia" ? <Traducao /> : sub === "idiomas" ? <IdiomasTela /> : sub === "email" ? <EmailTela /> : <Pagina key="site" chave="site" />;

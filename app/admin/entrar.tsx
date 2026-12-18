@@ -56,7 +56,7 @@ export function Entrar({ onOk }: { onOk: () => void }) {
             {t.loginFrase2}
           </p>
           <p className="surgir mt-4 max-w-sm font-[family-name:var(--font-texto)] text-lg text-creme/80" style={{ ["--d" as string]: "140ms" }}>
-            {t.loginBoasVindas}
+            {t.loginBoasVindas(site.nome)}
           </p>
         </div>
         <div className="relative hidden items-end justify-between lg:flex">

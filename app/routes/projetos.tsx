@@ -3,6 +3,7 @@ import { Link } from "react-router";
 import { api, enderecoProjeto, mediaUrl, primeiroParagrafo, qLang, type Item, tituloSite } from "../api";
 import { DICT, isLang, useT } from "../i18n";
 import { Reveal, reduzMovimento, temMouse } from "../components/reveal";
+import { useSecao } from "../components/menu";
 import { Titulo, Vazio } from "../components/titulo";
 
 export const clientLoader = ({ params }: { params: { lang?: string } }) =>
@@ -103,9 +104,10 @@ function Projeto({ it, grande }: { it: Item; grande: boolean }) {
 
 export default function Projetos({ loaderData }: { loaderData: Item[] }) {
   const { t } = useT();
+  const sec = useSecao("projetos");
   return (
     <>
-      <Titulo texto={t.projetosTexto}>{t.projetos}</Titulo>
+      <Titulo texto={sec.texto(t.projetosTexto)}>{sec.nome(t.projetos)}</Titulo>
       {loaderData.length === 0 ? (
         <Vazio>{t.projetosVazio}</Vazio>
       ) : (

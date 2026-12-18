@@ -1,5 +1,6 @@
 /** Configuração de um cliente novo (sem dependência do validador, para o site também usar como reserva). */
 import type { Config } from "../worker/config";
+import { SECOES_PADRAO } from "./secoes";
 
 /** Cliente novo: paleta sóbria (texto com contraste AA), fontes do sistema, sem mascote. */
 export const CONFIG_PADRAO: Config = {
@@ -24,4 +25,6 @@ export const CONFIG_PADRAO: Config = {
   rodape: { credito: { ligado: true, nome: "Agenzia Italia", link: "https://agenziaitalia.com.br", logo: "agenzia" } },
   idiomas: { ativos: ["en", "it", "es"] },
   email: { smtpHost: "", smtpUser: "", avisoPara: "" },
+  categorias: { lista: [] },
+  secoes: SECOES_PADRAO,
 };

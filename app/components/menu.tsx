@@ -4,18 +4,23 @@ import { Form, Link, NavLink, useLocation, useRouteLoaderData } from "react-rout
 import type { Site, SiteData } from "../api";
 import { Logo } from "./marca";
 import { Redes } from "./redes";
-import { comLang, LANGS, NOME_LANG, semLang, useCaminhoBase, useT, type Dict } from "../i18n";
+import { comLang, LANGS, NOME_LANG, semLang, useCaminhoBase, useT } from "../i18n";
+import { SECOES_PADRAO, secoesDoMenu, type SecaoId } from "../secoes";
 
-export const SECOES: { to: string; label: keyof Dict }[] = [
-  { to: "/", label: "inicio" },
-  { to: "/noticias", label: "noticias" },
-  { to: "/sobre", label: "sobre" },
-  { to: "/publicacoes", label: "artigos" },
-  { to: "/atuacao", label: "atuacao" },
-  { to: "/palestras", label: "palestras" },
-  { to: "/projetos", label: "projetos" },
-  { to: "/contato", label: "contato" },
-];
+const useSecoesCfg = () => useRouteLoaderData<SiteData>("routes/publico")?.config.secoes ?? SECOES_PADRAO;
+
+/** Seções do menu (Aparência → Menu e seções): ordem, só as ligadas, nome no idioma da página. */
+export function useSecoes() {
+  const { t, lang } = useT();
+  return secoesDoMenu(useSecoesCfg(), t, lang);
+}
+
+/** Nome e frase de abertura de uma seção: o que foi escrito no painel para este idioma, senão o padrão dado. */
+export function useSecao(id: SecaoId) {
+  const { lang } = useT();
+  const s = useSecoesCfg().itens[id];
+  return { nome: (padrao: string) => s.nome[lang] || padrao, texto: (padrao: string) => s.texto[lang] || padrao };
+}
 
 const ativo = (caminho: string, to: string) => {
   const path = semLang(caminho);
@@ -60,12 +65,13 @@ function Pilula() {
   const { pathname } = useLocation();
   const { t, to } = useT();
   const lista = useRef<HTMLUListElement>(null);
+  const secoes = useSecoes();
   const [clip, setClip] = useState<string | null>(null);
 
   useLayoutEffect(() => {
     const medir = () => {
       const ul = lista.current;
-      const li = ul?.children[SECOES.findIndex((s) => ativo(pathname, s.to))] as HTMLElement | undefined;
+      const li = ul?.children[secoes.findIndex((s) => ativo(pathname, s.to))] as HTMLElement | undefined;
       if (!ul || !li) return setClip(null);
       const r = ul.offsetWidth - li.offsetLeft - li.offsetWidth;
       setClip(`inset(5px ${r + 2}px 5px ${li.offsetLeft + 2}px round 999px)`);
@@ -73,10 +79,10 @@ function Pilula() {
     medir();
     // A fonte pode chegar depois e mudar a largura dos itens.
     void document.fonts?.ready.then(medir);
-  }, [pathname]);
+  }, [pathname, secoes]);
 
   const itens = (copia: boolean) =>
-    SECOES.map((s) => (
+    secoes.map((s) => (
       <li key={s.to}>
         <NavLink
           to={to(s.to)}
@@ -85,7 +91,7 @@ function Pilula() {
           tabIndex={copia ? -1 : undefined}
           className="flex h-12 items-center whitespace-nowrap px-4 text-[0.95rem] font-semibold"
         >
-          {t[s.label] as string}
+          {s.nome}
         </NavLink>
       </li>
     ));
@@ -133,6 +139,7 @@ export function Busca({ className = "", autoFocus = false }: { className?: strin
 /** Celular e tablet: folha que sobe de baixo. A folha é a única entrada; os itens já vêm dentro dela. */
 function Folha() {
   const { t, to } = useT();
+  const secoes = useSecoes();
   const [open, setOpen] = useState(false);
   const [montado, setMontado] = useState(false);
   useEffect(() => setMontado(true), []);
@@ -180,7 +187,7 @@ function Folha() {
             <Busca className="mb-2" autoFocus />
             <Idiomas className="mb-2 justify-center py-2" />
             <ul className="grid">
-              {SECOES.map((s) => (
+              {secoes.map((s) => (
                 <li key={s.to}>
                   <NavLink
                     to={to(s.to)}
@@ -188,7 +195,7 @@ function Folha() {
                     onClick={() => setOpen(false)}
                     className={`flex min-h-14 items-center rounded-2xl px-4 text-2xl font-bold tracking-[-0.02em] transition-transform active:scale-[0.98] ${ativo(pathname, s.to) ? "bg-lima text-terra-escura" : "text-terra-escura"}`}
                   >
-                    {t[s.label] as string}
+                    {s.nome}
                   </NavLink>
                 </li>
               ))}

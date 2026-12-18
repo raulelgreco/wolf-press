@@ -3,13 +3,14 @@ import { isbot } from "isbot";
 import { Link, Outlet, redirect, useLocation, useRouteLoaderData } from "react-router";
 import type { Route } from "./+types/publico";
 import { api, qLang, type SiteData } from "../api";
-import { Cabecalho, Idiomas, SECOES } from "../components/menu";
+import { Cabecalho, Idiomas, useSecoes } from "../components/menu";
 import { Logo, Mascote } from "../components/marca";
 import { Redes } from "../components/redes";
 import { ImagemMidia } from "../components/identidade";
 import { BarraAdmin } from "../components/barra-admin";
 import logoAgenzia from "../assets/agenzia-italia.svg?url";
-import { comLang, isLang, LOCALE, useT } from "../i18n";
+import { comLang, isLang, LOCALE, semLang, useT } from "../i18n";
+import { secaoAtiva, secaoDoCaminho } from "../secoes";
 
 /** Escolha feita no seletor PT | EN | IT | ES: depois dela, o site nunca mais troca o idioma sozinho. */
 export const IDIOMA_ESCOLHIDO = "idioma-escolhido";
@@ -22,6 +23,9 @@ export async function clientLoader({ params, request }: Route.ClientLoaderArgs) 
   // Idioma desligado no painel: o endereço não existe.
   const ativos: string[] = (await dados).config.idiomas.ativos;
   if (params.lang && !ativos.includes(params.lang)) throw new Response("", { status: 404 });
+  // Seção desligada no painel (Aparência → Menu e seções): o endereço não existe.
+  const secao = secaoDoCaminho(semLang(new URL(request.url).pathname));
+  if (secao && !secaoAtiva((await dados).config.secoes, secao)) throw new Response("", { status: 404 });
   // Só na chegada ao site, num endereço em português, e se a pessoa nunca escolheu idioma:
   // abre no idioma do país dela. Links com idioma (/en/...) abrem sempre como estão.
   if (primeiraVisita) {
@@ -100,6 +104,7 @@ function Credito({ texto }: { texto: string }) {
 export default function Publico() {
   const { site } = useSite();
   const { t, to, lang } = useT();
+  const secoes = useSecoes();
   useEffect(() => {
     document.documentElement.lang = LOCALE[lang];
   }, [lang]);
@@ -130,9 +135,9 @@ export default function Publico() {
           </div>
           <nav aria-label={t.secoes} className="font-medium">
             <Linha>
-              {SECOES.map((s) => (
+              {secoes.map((s) => (
                 <Link key={s.to} to={to(s.to)} viewTransition className="link">
-                  {t[s.label] as string}
+                  {s.nome}
                 </Link>
               ))}
             </Linha>

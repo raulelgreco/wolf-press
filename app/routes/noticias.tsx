@@ -6,6 +6,7 @@ import { DICT, isLang, useT } from "../i18n";
 import { Assunto } from "../components/tema";
 import { Emblema } from "../components/identidade";
 import { Reveal } from "../components/reveal";
+import { useSecao } from "../components/menu";
 import { Titulo, Vazio } from "../components/titulo";
 
 /** Acervo: todas as matérias, uma embaixo da outra, com foto, título e o resumo feito pela IA. */
@@ -67,6 +68,7 @@ function Linha({ p }: { p: Post }) {
 
 export default function Noticias({ loaderData }: Route.ComponentProps) {
   const { t, q } = useT();
+  const sec = useSecao("noticias");
   const [lista, setLista] = useState<Lista>(loaderData);
   // Ao trocar de idioma o loader traz outra lista; recomeça dela.
   const [origem, setOrigem] = useState(loaderData);
@@ -88,7 +90,7 @@ export default function Noticias({ loaderData }: Route.ComponentProps) {
 
   return (
     <>
-      <Titulo texto={t.acervoTexto}>{t.noticias}</Titulo>
+      <Titulo texto={sec.texto(t.acervoTexto)}>{sec.nome(t.noticias)}</Titulo>
       {lista.posts.length === 0 ? (
         <Vazio>{t.proximas}</Vazio>
       ) : (

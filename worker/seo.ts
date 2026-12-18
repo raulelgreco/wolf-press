@@ -9,7 +9,8 @@ const LANGS = ["pt", "en", "it", "es"] as const;
 type Lang = (typeof LANGS)[number];
 const LOCALE: Record<Lang, string> = { pt: "pt-BR", en: "en-US", it: "it-IT", es: "es-ES" };
 const OG_LOCALE: Record<Lang, string> = { pt: "pt_BR", en: "en_US", it: "it_IT", es: "es_ES" };
-import { estiloDaAparencia, idiomasAtivos, lerConfig } from "./config";
+import { estiloDaAparencia, lerConfig, type Config } from "./config";
+import { secaoAtiva, secaoDoCaminho } from "../app/secoes";
 const comLang = (lang: Lang, path: string) => (lang === "pt" ? path : `/${lang}${path === "/" ? "" : path}`);
 
 // Nomes das seções (iguais aos do menu do site, app/i18n.ts).
@@ -72,7 +73,7 @@ async function site(db: D1Database, lang: Lang): Promise<Site> {
 }
 
 /** O que vai no <head> de cada endereço. */
-export async function metaDaRota(db: D1Database, base: string, lang: Lang, resto: string, s: Site): Promise<Meta> {
+export async function metaDaRota(db: D1Database, base: string, lang: Lang, resto: string, s: Site, secoes: Config["secoes"]): Promise<Meta> {
   const ss = s.seo ?? {};
   const padrao = ss.secoes?.inicio || s.intro || s.tagline;
   // O site é do autor padrão (Person nos dados estruturados).
@@ -105,7 +106,7 @@ export async function metaDaRota(db: D1Database, base: string, lang: Lang, resto
 
   const secao = resto.slice(1);
   if (SECOES[secao])
-    return m({ title: titulo(SECOES[secao]![lang]), description: ss.secoes?.[secao === "publicacoes" ? "artigos" : secao] || padrao, noindex: secao === "busca" });
+    return m({ title: titulo((secoes.itens as Record<string, { nome: Record<Lang, string> } | undefined>)[secao]?.nome[lang] || SECOES[secao]![lang]), description: ss.secoes?.[secao === "publicacoes" ? "artigos" : secao] || padrao, noindex: secao === "busca" });
 
   if (resto === "/sobre" || resto === "/contato" || resto === "/privacidade") {
     const key = resto.slice(1);
@@ -246,9 +247,10 @@ export async function paginaComSeo(req: Request, env: Env, base: string): Promis
   const [lang, resto] = separar(new URL(req.url).pathname);
   const [s, cfg] = await Promise.all([site(env.DB, lang), lerConfig(env.DB)]);
   const langs: Lang[] = ["pt", ...cfg.idiomas.ativos];
-  // Idioma desligado no painel: o endereço não existe.
-  const meta: Meta = langs.includes(lang)
-    ? await metaDaRota(env.DB, base, lang, resto, s)
+  // Idioma ou seção desligados no painel: o endereço não existe.
+  const secao = secaoDoCaminho(resto);
+  const meta: Meta = langs.includes(lang) && (!secao || secaoAtiva(cfg.secoes, secao))
+    ? await metaDaRota(env.DB, base, lang, resto, s, cfg.secoes)
     : { status: 404, title: `404 | ${s.name}`, description: "", image: null, noindex: true, type: "website", jsonld: [] };
   const head = tags(meta, base, lang, resto, { name: s.name, google: s.seo?.google, bing: s.seo?.bing }, langs);
   // CSP: só roda script do próprio site e os poucos embutidos na página, marcados com um número novo a cada visita.
@@ -284,7 +286,9 @@ const xml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replac
 
 /** sitemap.xml com os idiomas ligados de cada endereço público. */
 export async function sitemap(env: Env, base: string) {
-  const langs: Lang[] = ["pt", ...(await idiomasAtivos(env.DB))];
+  const cfg = await lerConfig(env.DB);
+  const langs: Lang[] = ["pt", ...cfg.idiomas.ativos];
+  const ligada = (k: string) => { const id = secaoDoCaminho(`/${k}`); return !id || secaoAtiva(cfg.secoes, id); };
   const db = env.DB;
   const agora = new Date().toISOString();
   const [posts, projetos, pages] = await Promise.all([
@@ -296,10 +300,10 @@ export async function sitemap(env: Env, base: string) {
   const pag = new Map(pages.results.map((p) => [p.key, p]));
   const lista: { path: string; mod?: string }[] = [
     { path: "/", mod: pag.get("site")?.updated_at },
-    ...["noticias", "publicacoes", "atuacao", "palestras", "projetos"].map((s) => ({ path: `/${s}` })),
-    ...["sobre", "contato", "privacidade"].filter((k) => !(json(pag.get(k)?.data).seo as Seo | undefined)?.noindex).map((k) => ({ path: `/${k}`, mod: pag.get(k)?.updated_at })),
+    ...["noticias", "publicacoes", "atuacao", "palestras", "projetos"].filter(ligada).map((s) => ({ path: `/${s}` })),
+    ...["sobre", "contato", "privacidade"].filter((k) => ligada(k) && !(json(pag.get(k)?.data).seo as Seo | undefined)?.noindex).map((k) => ({ path: `/${k}`, mod: pag.get(k)?.updated_at })),
     ...posts.results.filter((p) => !naoIndexa(p.seo)).map((p) => ({ path: `/materias/${p.slug}`, mod: p.updated_at })),
-    ...projetos.results.filter((p) => !naoIndexa(p.seo)).map((p) => ({ path: `/projetos/${p.slug || p.id}`, mod: p.updated_at })),
+    ...projetos.results.filter((p) => ligada("projetos") && !naoIndexa(p.seo)).map((p) => ({ path: `/projetos/${p.slug || p.id}`, mod: p.updated_at })),
   ];
   const urls = lista.flatMap(({ path, mod }) =>
     langs.map(

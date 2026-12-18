@@ -292,3 +292,49 @@ describe("e-mail", () => {
     expect(site.config.email).toBeUndefined();
   });
 });
+
+describe("categorias", () => {
+  type Cat = { chave: string; nomes: Record<string, string>; cor: string; subtemas: { chave: string; nomes: Record<string, string> }[] };
+  const nomes = (pt: string) => ({ pt, en: "", it: "", es: "" });
+  const salvar = (cookie: string, lista: unknown) =>
+    api("/admin/config/categorias", { method: "PUT", headers: { cookie }, body: JSON.stringify({ lista }) });
+  const atuais = async (cookie: string) =>
+    ((await (await api("/admin/config", { headers: { cookie } })).json()) as { categorias: { lista: Cat[] } }).categorias.lista;
+
+  it("o site já vem com as categorias de hoje (filosofia e tecnologia)", async () => {
+    const lista = await atuais(await login());
+    expect(lista.map((c) => [c.chave, c.cor])).toEqual([["filosofia", "terra"], ["tecnologia", "mar"]]);
+    expect(lista[0]!.subtemas.find((s) => s.chave === "etica")?.nomes.en).toBe("Ethics");
+  });
+
+  it("categoria nova vale para as matérias; chave inventada continua recusada", async () => {
+    const cookie = await login();
+    const lista = await atuais(cookie);
+    const nova = { chave: "historia", nomes: nomes("História"), cor: "lima", subtemas: [{ chave: "antiga", nomes: nomes("Antiga") }] };
+    expect((await salvar(cookie, [...lista, nova])).status).toBe(200);
+    const mk = (slug: string, tema: string, subtema: string | null) =>
+      api("/admin/posts", { method: "POST", headers: { cookie }, body: JSON.stringify({ title: slug, slug, tema, subtema }) });
+    expect((await mk("cat-nova", "historia", "antiga")).status).toBe(201);
+    expect((await mk("cat-inventada", "inventada", null)).status).toBe(400);
+    expect((await salvar(cookie, lista)).status).toBe(409); // "historia/antiga" agora está em uso
+  });
+
+  it("não apaga subcategoria em uso", async () => {
+    const cookie = await login();
+    await api("/admin/posts", { method: "POST", headers: { cookie }, body: JSON.stringify({ title: "usa-etica", slug: "usa-etica", tema: "filosofia", subtema: "etica" }) });
+    const lista = await atuais(cookie);
+    const sem = lista.map((c) => (c.chave === "filosofia" ? { ...c, subtemas: c.subtemas.filter((s) => s.chave !== "etica") } : c));
+    const r = await salvar(cookie, sem);
+    expect(r.status).toBe(409);
+    expect(((await r.json()) as { campos: { emUso: number } }).campos.emUso).toBeGreaterThan(0);
+    expect((await atuais(cookie))[0]!.subtemas.some((s) => s.chave === "etica")).toBe(true);
+  });
+
+  it("recusa chave repetida, chave com maiúscula e nome vazio", async () => {
+    const cookie = await login();
+    const lista = await atuais(cookie);
+    expect((await salvar(cookie, [...lista, { ...lista[0]! }])).status).toBe(400);
+    expect((await salvar(cookie, [...lista, { chave: "Arte", nomes: nomes("Arte"), cor: "lima", subtemas: [] }])).status).toBe(400);
+    expect((await salvar(cookie, [...lista, { chave: "arte", nomes: nomes(""), cor: "lima", subtemas: [] }])).status).toBe(400);
+  });
+});

@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { nomesTema, OPCOES_TEMAS } from "../../temas";
+import { nomesTema, opcoesTemas } from "../../temas";
 import { api, SEO_VAZIO, type Autor, type Post } from "../../api";
-import { CaixaSeo, Campo, CampoImagem, Confirmar, EditorTexto, Historico, msgErro, useAviso, useRascunho } from "../../components/admin-ui";
+import { CaixaSeo, Campo, CampoImagem, Confirmar, EditorTexto, Historico, msgErro, useAviso, useRascunho, useDadosSite } from "../../components/admin-ui";
 import { Cabeca } from "../ui";
 import { useT } from "../idioma";
 import { hrefDe } from "../menu";
@@ -9,6 +9,7 @@ import { deLocal, lerJson, paraLocal, slugify } from "../util";
 
 export function EditorMateria({ inicial, modelo, onFim }: { inicial: Post | null; modelo?: Post; onFim: () => void }) {
   const { t, idioma } = useT();
+  const cats = useDadosSite().categorias;
   const avisar = useAviso();
   // Duplicar: começa como cópia em rascunho, com outro endereço.
   const base = inicial ?? (modelo ? { ...modelo, title: t.copiaDe(modelo.title), slug: `${modelo.slug}-copia`.slice(0, 120), published: false, publishedAt: null } : null);
@@ -60,7 +61,7 @@ export function EditorMateria({ inicial, modelo, onFim }: { inicial: Post | null
 
   const agendada = f.published && !!f.publishedAt && new Date(f.publishedAt) > new Date();
   const rotuloBotao = !f.published ? t.salvarRascunho : agendada ? t.agendar : inicial?.published ? t.atualizar : t.publicar;
-  const nomeT = (tema: string, sub: string | null, nome: string) => (sub ? nomesTema(tema, sub, idioma)?.subtema : nomesTema(tema, null, idioma)?.tema) ?? nome;
+  const nomeT = (tema: string, sub: string | null, nome: string) => (sub ? nomesTema(cats, tema, sub, idioma)?.subtema : nomesTema(cats, tema, null, idioma)?.tema) ?? nome;
 
   return (
     <form onSubmit={salvar} className="grid max-w-6xl gap-5">
@@ -148,7 +149,7 @@ export function EditorMateria({ inicial, modelo, onFim }: { inicial: Post | null
               <Campo label={t.tema}>
                 <select className="campo" value={f.tema} onChange={(e) => setF((x) => ({ ...x, tema: e.target.value, subtema: "" }))}>
                   <option value="">{t.semTema}</option>
-                  {OPCOES_TEMAS.map((x) => (
+                  {opcoesTemas(cats).map((x) => (
                     <option key={x.chave} value={x.chave}>
                       {nomeT(x.chave, null, x.nome)}
                     </option>
@@ -158,7 +159,7 @@ export function EditorMateria({ inicial, modelo, onFim }: { inicial: Post | null
               <Campo label={t.subtema} erro={campos.subtema}>
                 <select className="campo" value={f.subtema} disabled={!f.tema} onChange={(e) => set("subtema", e.target.value)}>
                   <option value="">{f.tema ? t.semSubtema : t.escolhaTema}</option>
-                  {OPCOES_TEMAS.find((x) => x.chave === f.tema)?.subtemas.map((s) => (
+                  {opcoesTemas(cats).find((x) => x.chave === f.tema)?.subtemas.map((s) => (
                     <option key={s.chave} value={s.chave}>
                       {nomeT(f.tema, s.chave, s.nome)}
                     </option>

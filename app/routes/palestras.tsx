@@ -4,6 +4,7 @@ import { api, fmtDia, mediaUrl, qLang, type Item, tituloSite } from "../api";
 import { DICT, isLang, useT } from "../i18n";
 import { Markdown } from "../markdown";
 import { Reveal } from "../components/reveal";
+import { useSecao } from "../components/menu";
 import { Titulo, Vazio } from "../components/titulo";
 
 export const clientLoader = ({ params }: { params: { lang?: string } }) =>
@@ -123,6 +124,7 @@ function Palestra({ it }: { it: Item }) {
 
 export default function Palestras({ loaderData }: { loaderData: Item[] }) {
   const { t } = useT();
+  const sec = useSecao("palestras");
   const catalogo = loaderData.filter((i) => i.tipo === "catalogo");
   const info = loaderData.filter((i) => i.tipo === "info");
   const realizadas = loaderData.filter((i) => !i.tipo);
@@ -136,7 +138,7 @@ export default function Palestras({ loaderData }: { loaderData: Item[] }) {
   let n = 0;
   return (
     <>
-      <Titulo texto={t.palestrasTexto}>{t.palestras}</Titulo>
+      <Titulo texto={sec.texto(t.palestrasTexto)}>{sec.nome(t.palestras)}</Titulo>
       {loaderData.length === 0 && <Vazio>{t.palestrasVazio}</Vazio>}
       {catalogo.length > 0 && (
         <section aria-labelledby="catalogo" className="container-site overflow-x-clip pb-10">

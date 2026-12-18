@@ -441,15 +441,17 @@ export function Confirmar({ onConfirm, children }: { onConfirm: () => void; chil
 }
 
 // ---------- SEO (estilo Yoast: campos, prévias e análise) ----------
-type DadosSite = { nome: string; slogan: string; aparencia: SiteData["config"]["aparencia"] | null };
+type DadosSite = { nome: string; slogan: string; aparencia: SiteData["config"]["aparencia"] | null; categorias: SiteData["config"]["categorias"]["lista"]; secoes: SiteData["config"]["secoes"] | null };
 let dadosSite: Promise<DadosSite> | undefined;
+/** Depois de salvar algo que vem em /api/site (ex.: categorias), as telas abertas depois buscam de novo. */
+export const esquecerDadosSite = () => void (dadosSite = undefined);
 /** Nome e slogan do site (Configurações → Geral), buscados uma vez para todo o painel. */
 export function useDadosSite() {
-  const [d, setD] = useState<DadosSite>({ nome: "", slogan: "", aparencia: null });
+  const [d, setD] = useState<DadosSite>({ nome: "", slogan: "", aparencia: null, categorias: [], secoes: null });
   useEffect(() => {
     dadosSite ??= api<SiteData>("/site")
-      .then((r) => ({ nome: r.site.name, slogan: r.site.tagline, aparencia: r.config.aparencia }))
-      .catch(() => ({ nome: "", slogan: "", aparencia: CONFIG_PADRAO.aparencia }));
+      .then((r) => ({ nome: r.site.name, slogan: r.site.tagline, aparencia: r.config.aparencia, categorias: r.config.categorias.lista, secoes: r.config.secoes }))
+      .catch(() => ({ nome: "", slogan: "", aparencia: CONFIG_PADRAO.aparencia, categorias: [], secoes: null }));
     void dadosSite.then(setD);
   }, []);
   return d;
