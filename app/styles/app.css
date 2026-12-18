@@ -1,0 +1,1009 @@
+@import "tailwindcss";
+@import "@fontsource-variable/bricolage-grotesque/standard.css";
+@import "@fontsource-variable/literata/standard.css";
+@import "@fontsource-variable/literata/standard-italic.css";
+/* Logotipo: só o λ (grego) da Noto Sans e só o latino da Rajdhani 700, para não pesar o site. */
+@import "@fontsource/noto-sans/greek-700.css";
+@import "@fontsource/rajdhani/latin-700.css";
+
+/* Paleta do proprietário (download.pdf): #418E8E #5A4E3C #C4D428 #D8E472 #E9EBBF.
+   papel, terra-escura e mar-escuro são tons derivados só para contraste de texto (WCAG AA). */
+@theme {
+  --color-papel: #fafbf0;
+  --color-creme: #e9ebbf;
+  --color-terra: #5a4e3c;
+  --color-terra-escura: #3b3327;
+  --color-mar: #418e8e;
+  --color-mar-escuro: #2d6969;
+  --color-lima: #c4d428;
+  --color-lima-clara: #d8e472;
+  --color-linha: rgb(90 78 60 / 0.16);
+  --font-display: "Bricolage Grotesque Variable", system-ui, sans-serif;
+  --font-texto: "Literata Variable", Georgia, serif;
+  --font-lambda: "Noto Sans", system-ui, sans-serif;
+  --font-marca: "Rajdhani", system-ui, sans-serif;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+@layer base {
+  /* Padrão do site: todo parágrafo justificado e com hifenização. Fica na camada base para que text-center e afins ainda valham. */
+  #conteudo p,
+  #conteudo li {
+    text-align: justify;
+    hyphens: auto;
+    -webkit-hyphens: auto;
+  }
+  /* Títulos nunca justificados (herdariam o justificado da lista em que estão). */
+  #conteudo :is(h1, h2, h3, h4) {
+    text-align: start;
+    hyphens: manual;
+  }
+  /* Publicações é uma lista de referências: alinhada à esquerda fica mais fácil de ler. */
+  #conteudo .sem-justificar p,
+  #conteudo .sem-justificar li {
+    text-align: start;
+    hyphens: manual;
+    -webkit-hyphens: manual;
+  }
+  html {
+    background: var(--color-papel);
+    color: var(--color-terra);
+    font-family: var(--font-display);
+    font-optical-sizing: auto;
+    -webkit-font-smoothing: antialiased;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    min-height: 100dvh;
+  }
+  h1,
+  h2,
+  h3 {
+    color: var(--color-terra-escura);
+  }
+  ::selection {
+    background: var(--color-lima);
+    color: var(--color-terra-escura);
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-mar-escuro);
+    outline-offset: 3px;
+    border-radius: 6px;
+  }
+  a,
+  button,
+  [role="button"],
+  label {
+    touch-action: manipulation;
+  }
+  button,
+  [role="button"] {
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  /* Abaixo de 16px o iPhone dá zoom no campo e não volta. */
+  input,
+  textarea,
+  select {
+    font-size: max(16px, 1em);
+  }
+}
+
+@layer components {
+  /* Largo e alinhado à esquerda: ocupa a tela, com respiro lateral que cresce com ela. */
+  .container-site {
+    width: 100%;
+    max-width: 104rem;
+    margin-inline: auto;
+    padding-inline: clamp(1.25rem, 4vw, 4rem);
+  }
+
+  /* Caixas do painel: cantos largos e sombra suave, como o cartão da tela de entrada. */
+  .cartao-painel {
+    border-radius: 1.5rem;
+    padding: 1.4rem;
+    background: rgb(255 255 255 / 0.55);
+    box-shadow:
+      0 18px 40px -28px rgb(59 51 39 / 0.35),
+      inset 0 0 0 1px var(--color-linha);
+  }
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: 44px;
+    padding: 0 1.25rem;
+    border-radius: 999px;
+    font-weight: 600;
+    font-size: 0.95rem;
+    background: var(--color-terra-escura);
+    color: var(--color-papel);
+    transition:
+      transform 160ms var(--ease-out),
+      background-color 200ms ease;
+  }
+  .btn:active {
+    transform: scale(0.97);
+  }
+  .btn:disabled {
+    opacity: 0.6;
+  }
+  .btn-lima {
+    background: var(--color-lima);
+    color: var(--color-terra-escura);
+  }
+  .btn-ghost {
+    background: transparent;
+    color: var(--color-terra-escura);
+    box-shadow: inset 0 0 0 1px var(--color-linha);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .btn:hover {
+      background: var(--color-mar-escuro);
+    }
+    .btn-lima:hover {
+      background: var(--color-lima-clara);
+    }
+    .btn-ghost:hover {
+      background: rgb(90 78 60 / 0.06);
+    }
+  }
+
+  /* Sublinhado lima que cresce no hover (com mouse); no toque fica sempre visível. */
+  .link {
+    background: linear-gradient(var(--color-lima), var(--color-lima)) 0 100% / 100% 2px no-repeat;
+    transition: background-size 250ms var(--ease-out);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .link {
+      background-size: 0 2px;
+    }
+    .link:hover {
+      background-size: 100% 2px;
+    }
+  }
+
+  /* Título de matéria em cartão: grifo lima que cresce por trás do texto no hover. */
+  .grifo {
+    background: linear-gradient(var(--color-lima-clara), var(--color-lima-clara)) 0 88% / 0 0.38em no-repeat;
+    transition: background-size 400ms var(--ease-out);
+    box-decoration-break: clone;
+    -webkit-box-decoration-break: clone;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .group:hover .grifo {
+      background-size: 100% 0.38em;
+    }
+  }
+
+  /* Título de seção: barrinha lima + texto, sem caixa-alta. */
+  .titulo-secao {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    font-size: 1.5rem;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: var(--color-terra-escura);
+  }
+  .titulo-secao::before {
+    content: "";
+    width: 0.6rem;
+    height: 1.4rem;
+    border-radius: 3px;
+    background: var(--color-lima);
+  }
+
+  .prosa {
+    font-family: var(--font-texto);
+    font-size: 1.15rem;
+    line-height: 1.8;
+    color: var(--color-terra);
+  }
+  .prosa > * + * {
+    margin-top: 1.25em;
+  }
+  .prosa h2,
+  .prosa h3 {
+    font-family: var(--font-display);
+    line-height: 1.2;
+    margin-top: 2em;
+    text-wrap: balance;
+  }
+  .prosa h2 {
+    font-size: 1.75rem;
+    font-weight: 700;
+  }
+  .prosa h3 {
+    font-size: 1.3rem;
+    font-weight: 650;
+  }
+  .prosa strong {
+    color: var(--color-terra-escura);
+  }
+  /* Padrão do site: texto em toda a largura e justificado, com hifenização no idioma da página para não abrir buracos. */
+  .prosa > p,
+  .prosa > ul:not(.cartoes, .numeros) > li,
+  .prosa > ol > li,
+  .prosa blockquote {
+    text-align: justify;
+    hyphens: auto;
+    -webkit-hyphens: auto;
+  }
+  .prosa a {
+    color: var(--color-mar-escuro);
+    text-decoration: underline;
+    text-decoration-color: var(--color-lima);
+    text-decoration-thickness: 2px;
+    text-underline-offset: 3px;
+  }
+  .prosa ul {
+    list-style: disc;
+    padding-left: 1.25em;
+  }
+  .prosa ol {
+    list-style: decimal;
+    padding-left: 1.25em;
+  }
+  .prosa li::marker {
+    color: var(--color-mar);
+  }
+  /* Imagem com legenda: a moldura acompanha a imagem, que mantém a proporção original. */
+  .prosa .figura img {
+    box-shadow: 0 0 0 1px var(--color-linha), 0 24px 48px -28px rgb(59 51 39 / 0.45);
+  }
+  .prosa figcaption {
+    margin: 0.9rem auto 0;
+    max-width: 48rem;
+    font-family: var(--font-display);
+    font-size: 1.02rem;
+    font-weight: 500;
+    line-height: 1.45;
+    color: var(--color-terra-escura);
+    text-align: center;
+  }
+  /* Lista em cartões: "- **Título:** texto". */
+  .prosa ul.cartoes,
+  .prosa ul.numeros {
+    list-style: none;
+    padding: 0;
+    display: grid;
+    gap: 1rem;
+    grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr));
+  }
+  .prosa ul.cartoes li {
+    background: #fff;
+    border-radius: 1.25rem;
+    padding: 1.25rem 1.35rem 1.35rem;
+    box-shadow: inset 0 0 0 1px var(--color-linha);
+    border-top: 4px solid var(--color-lima);
+    font-size: 1rem;
+    line-height: 1.6;
+  }
+  .prosa ul.cartoes strong,
+  .prosa ul.numeros strong {
+    display: block;
+    font-family: var(--font-display);
+    color: var(--color-terra-escura);
+  }
+  .prosa ul.cartoes strong {
+    font-size: 1.1rem;
+    margin-bottom: 0.35rem;
+  }
+  /* Ícone do cartão (páginas que pedem ícones, como o Sobre). */
+  .prosa .icone-cartao {
+    display: grid;
+    place-items: center;
+    width: 2.75rem;
+    height: 2.75rem;
+    margin-bottom: 0.85rem;
+    border-radius: 0.9rem;
+    background: var(--color-creme);
+    color: var(--color-mar-escuro);
+  }
+  .prosa ul.cartoes li:nth-child(3n + 2) .icone-cartao {
+    background: var(--color-lima-clara);
+    color: var(--color-terra-escura);
+  }
+  .prosa ul.cartoes li:nth-child(3n) .icone-cartao {
+    background: var(--color-mar);
+    color: var(--color-papel);
+  }
+  /* Texto sobre fundo escuro (bloco "Uma perspectiva interdisciplinar"). */
+  .prosa.prosa-escura,
+  .prosa.prosa-escura strong {
+    color: var(--color-creme);
+  }
+  /* Painel de números: "- **300** requisitos". Cabem 4 lado a lado. */
+  .prosa ul.numeros {
+    grid-template-columns: repeat(auto-fit, minmax(min(10.5rem, 100%), 1fr));
+  }
+  .prosa ul.numeros li {
+    background: var(--color-mar-escuro);
+    color: var(--color-creme);
+    border-radius: 1.25rem;
+    padding: 1.25rem 1.35rem;
+    font-family: var(--font-display);
+    font-size: 0.95rem;
+    line-height: 1.4;
+  }
+  .prosa ul.numeros strong {
+    color: var(--color-lima);
+    font-size: clamp(2.4rem, 4vw, 3.25rem);
+    font-weight: 800;
+    line-height: 1;
+    letter-spacing: -0.03em;
+    margin-bottom: 0.4rem;
+  }
+  .prosa blockquote {
+    border-left: 4px solid var(--color-lima);
+    padding: 0.25em 0 0.25em 1.25em;
+    font-style: italic;
+    font-size: 1.25em;
+    color: var(--color-terra-escura);
+  }
+  .prosa code {
+    font-size: 0.9em;
+    background: var(--color-creme);
+    padding: 0.1em 0.35em;
+    border-radius: 4px;
+  }
+  .prosa pre {
+    background: var(--color-terra-escura);
+    color: var(--color-creme);
+    padding: 1rem 1.25rem;
+    border-radius: 12px;
+    overflow-x: auto;
+    font-size: 0.9rem;
+  }
+  .prosa pre code {
+    background: none;
+    padding: 0;
+  }
+  .prosa img {
+    border-radius: 16px;
+    width: 100%;
+  }
+
+  .campo {
+    width: 100%;
+    min-height: 44px;
+    padding: 0.7rem 0.9rem;
+    border-radius: 12px;
+    background: #fff;
+    box-shadow: inset 0 0 0 1px var(--color-linha);
+    color: var(--color-terra-escura);
+    transition: box-shadow 160ms ease;
+  }
+  .campo:focus {
+    outline: none;
+    box-shadow:
+      inset 0 0 0 1.5px var(--color-mar),
+      0 0 0 4px rgb(65 142 142 / 0.18);
+  }
+  .campo[aria-invalid="true"] {
+    box-shadow: inset 0 0 0 1.5px #b3402e;
+  }
+
+  /* Assunto do contato: pílulas de escolha única (o rádio fica escondido, o rótulo é o alvo do toque). */
+  .assunto-chip {
+    display: inline-flex;
+    align-items: center;
+    min-height: 40px;
+    padding: 0.45rem 1rem;
+    border-radius: 999px;
+    background: #fff;
+    box-shadow: inset 0 0 0 1px var(--color-linha);
+    color: var(--color-terra-escura);
+    font-size: 0.95rem;
+    font-weight: 500;
+    cursor: pointer;
+    user-select: none;
+    transition: background-color 160ms ease, box-shadow 160ms ease, transform 120ms var(--ease-out, ease-out);
+  }
+  .assunto-chip:active {
+    transform: scale(0.97);
+  }
+  .assunto-chip:has(:checked) {
+    background: var(--color-terra-escura);
+    color: var(--color-lima);
+    box-shadow: none;
+  }
+  .assunto-chip:has(:focus-visible) {
+    box-shadow:
+      inset 0 0 0 1.5px var(--color-mar),
+      0 0 0 4px rgb(65 142 142 / 0.18);
+  }
+
+  /* Entrada ao rolar: um container por vez; filhos com atrasos que encurtam (onda, não fila). */
+  [data-reveal] > * {
+    opacity: 0;
+    transform: translateY(16px);
+    transition:
+      opacity 600ms var(--ease-out),
+      transform 700ms var(--ease-out);
+    transition-delay: var(--atraso, 0ms);
+  }
+  [data-reveal][data-in] > * {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* ---------- abertura: título sobe de dentro de uma máscara ---------- */
+.mascara {
+  display: block;
+  overflow: clip;
+  padding-bottom: 0.1em;
+}
+.mascara > span {
+  display: block;
+  animation: subir 900ms var(--ease-out) both;
+  animation-delay: var(--d, 0ms);
+}
+@keyframes subir {
+  from {
+    transform: translateY(105%);
+  }
+}
+.surgir {
+  animation: surgir 700ms var(--ease-out) both;
+  animation-delay: var(--d, 0ms);
+}
+@keyframes surgir {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+/* Imagem que se revela de baixo para cima (destaques e foto do Sobre). */
+.revelar {
+  animation: revelar 1000ms var(--ease-in-out) both;
+  animation-delay: var(--d, 0ms);
+}
+@keyframes revelar {
+  from {
+    clip-path: inset(100% 0 0 0);
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
+.revelar > img {
+  animation: assentar 1400ms var(--ease-out) both;
+  animation-delay: var(--d, 0ms);
+}
+@keyframes assentar {
+  from {
+    transform: scale(1.12);
+  }
+}
+
+/* ---------- faixa de últimas notícias (letreiro) ---------- */
+.letreiro {
+  mask-image: linear-gradient(90deg, transparent, #000 4%, #000 96%, transparent);
+}
+.letreiro-trilho {
+  display: flex;
+  width: max-content;
+  animation: letreiro var(--duracao, 40s) linear infinite;
+}
+@media (hover: hover) and (pointer: fine) {
+  .letreiro:hover .letreiro-trilho {
+    animation-play-state: paused;
+  }
+}
+@keyframes letreiro {
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+/* ---------- lobo ---------- */
+.lobo * {
+  transform-box: fill-box;
+}
+.lobo-orelha-e {
+  transform-origin: 70% 100%;
+}
+.lobo-orelha-d {
+  transform-origin: 30% 100%;
+}
+.lobo-olhos {
+  transform-origin: center;
+}
+.lobo-vivo .lobo-olhos {
+  animation: piscar 5s infinite;
+}
+.lobo-vivo .lobo-orelha-d {
+  animation: orelha 7s 2s infinite;
+}
+.lobo-vivo {
+  animation: flutuar 6s ease-in-out infinite;
+}
+@keyframes piscar {
+  0%,
+  94%,
+  100% {
+    transform: scaleY(1);
+  }
+  97% {
+    transform: scaleY(0.1);
+  }
+}
+@keyframes orelha {
+  0%,
+  90%,
+  100% {
+    transform: rotate(0);
+  }
+  93% {
+    transform: rotate(12deg);
+  }
+  96% {
+    transform: rotate(-4deg);
+  }
+}
+@keyframes flutuar {
+  50% {
+    transform: translateY(-5px);
+  }
+}
+/* No logotipo, a orelha mexe quando o mouse passa (resposta a uma ação, não enfeite constante). */
+@media (hover: hover) and (pointer: fine) {
+  .logo:hover .lobo-orelha-d {
+    animation: orelha-rapida 500ms var(--ease-out);
+  }
+}
+@keyframes orelha-rapida {
+  40% {
+    transform: rotate(14deg);
+  }
+  70% {
+    transform: rotate(-5deg);
+  }
+}
+
+/* ---------- transições entre páginas (View Transitions) ---------- */
+::view-transition-old(root) {
+  animation: vt-sai 180ms var(--ease-out) both;
+}
+::view-transition-new(root) {
+  animation: vt-entra 360ms var(--ease-out) both;
+}
+@keyframes vt-sai {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes vt-entra {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+::view-transition-group(*) {
+  animation-duration: 450ms;
+  animation-timing-function: var(--ease-in-out);
+}
+::view-transition-group(cabecalho) {
+  animation: none;
+}
+
+/* ---------- linha do tempo que se desenha ao rolar ---------- */
+@supports (animation-timeline: view()) {
+  .linha-tempo {
+    transform-origin: top;
+    animation: desenhar linear both;
+    animation-timeline: view();
+    animation-range: entry 20% cover 70%;
+  }
+  @keyframes desenhar {
+    from {
+      transform: scaleY(0);
+    }
+  }
+}
+
+/* Botão que muda de estado: o rótulo novo chega com desfoque, mascarando a troca. */
+.rotulo-btn {
+  display: inline-block;
+  animation: rotulo 260ms var(--ease-out) both;
+}
+@keyframes rotulo {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+    filter: blur(3px);
+  }
+}
+
+/* Aviso do painel. */
+.aviso {
+  transition:
+    opacity 250ms var(--ease-out),
+    transform 250ms var(--ease-out);
+  @starting-style {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+/* ---------- menos movimento: tudo aparece junto, só com opacidade ---------- */
+@media (prefers-reduced-motion: reduce) {
+  .mascara > span,
+  .revelar,
+  .revelar > img,
+  .lobo-vivo,
+  .lobo-vivo *,
+  .letreiro-trilho {
+    animation: none !important;
+  }
+  .surgir {
+    animation-name: aparecer;
+  }
+  @keyframes aparecer {
+    from {
+      opacity: 0;
+    }
+  }
+  [data-reveal] > * {
+    transform: none;
+    transition: opacity 300ms ease;
+    transition-delay: 0ms;
+  }
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+}
+
+/* Linha lima do título das páginas internas: estende da esquerda junto com o título. */
+.linha-titulo {
+  animation: estender 1000ms var(--ease-in-out) 100ms both;
+}
+@keyframes estender {
+  from {
+    transform: scaleX(0);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .linha-titulo {
+    animation: none;
+  }
+}
+
+/* Lobo inteiro: a cauda abana devagar; na pose "acena", a pata balança a partir do ombro. */
+.lobo-cauda {
+  transform-origin: 0% 100%;
+  animation: cauda 3.2s ease-in-out infinite;
+}
+.lobo-acena {
+  transform-origin: 0% 100%;
+  animation: acenar 2.4s var(--ease-in-out) infinite;
+}
+@keyframes cauda {
+  50% {
+    transform: rotate(-7deg);
+  }
+}
+@keyframes acenar {
+  0%,
+  60%,
+  100% {
+    transform: rotate(0);
+  }
+  70% {
+    transform: rotate(-16deg);
+  }
+  80% {
+    transform: rotate(6deg);
+  }
+  90% {
+    transform: rotate(-12deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lobo-cauda,
+  .lobo-acena {
+    animation: none;
+  }
+}
+
+/* ---------- catálogo de palestras ---------- */
+.palestra-tema {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  font-family: var(--font-display);
+  font-size: clamp(1.15rem, 1.8vw, 1.45rem);
+  font-weight: 700;
+  color: var(--color-mar-escuro);
+}
+.palestra-tema::after {
+  content: "";
+  flex: 1;
+  height: 2px;
+  background: linear-gradient(90deg, var(--color-lima), transparent);
+}
+.palestra-numero {
+  font-family: var(--font-display);
+  font-size: clamp(4rem, 8vw, 7rem);
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.05em;
+  color: var(--color-papel);
+  -webkit-text-stroke: 2px var(--color-mar);
+  paint-order: stroke fill;
+  text-shadow: 0 10px 30px rgb(59 51 39 / 0.18);
+}
+/* Entrada: a foto desliza do seu lado e se revela; o texto sobe logo depois. Um cartão por vez, ao rolar. */
+.palestra-foto,
+.palestra-texto {
+  transition:
+    opacity 800ms var(--ease-out),
+    transform 900ms var(--ease-out),
+    clip-path 1000ms var(--ease-out);
+}
+.palestra-card:not([data-in]) .palestra-foto {
+  opacity: 0;
+  transform: translateX(-56px) rotate(-1.5deg);
+  clip-path: inset(0 30% 0 0 round 2rem);
+}
+.palestra-card.palestra-inverte:not([data-in]) .palestra-foto {
+  transform: translateX(56px) rotate(1.5deg);
+  clip-path: inset(0 0 0 30% round 2rem);
+}
+.palestra-card:not([data-in]) .palestra-texto {
+  opacity: 0;
+  transform: translateY(28px);
+}
+.palestra-card .palestra-texto {
+  transition-delay: 140ms;
+}
+.palestra-card[data-in] .palestra-foto {
+  clip-path: inset(-10rem);
+}
+@media (hover: hover) and (pointer: fine) {
+  .palestra-card .palestra-numero {
+    transition: transform 500ms var(--ease-out);
+  }
+  .palestra-card:hover .palestra-numero {
+    transform: translateY(-6px) rotate(-3deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .palestra-foto,
+  .palestra-texto {
+    transition: opacity 300ms ease;
+  }
+  .palestra-card:not([data-in]) .palestra-foto,
+  .palestra-card.palestra-inverte:not([data-in]) .palestra-foto,
+  .palestra-card:not([data-in]) .palestra-texto {
+    transform: none;
+    clip-path: none;
+  }
+}
+
+/* ---------- Sobre: cartão do lobo conselheiro ---------- */
+.cartao-lobo {
+  background:
+    radial-gradient(120% 90% at 100% 100%, var(--color-lima-clara) 0%, transparent 60%),
+    var(--color-lima);
+  box-shadow: 0 40px 80px -48px rgb(59 51 39 / 0.6);
+}
+.cartao-lobo-texto,
+.cartao-lobo-texto strong {
+  color: var(--color-terra-escura);
+}
+.cartao-lobo-texto p:first-child strong:first-child {
+  display: block;
+  font-family: var(--font-display);
+  font-size: clamp(1.5rem, 2.4vw, 2rem);
+  line-height: 1.15;
+  margin-bottom: 0.6rem;
+  text-align: start;
+  hyphens: manual;
+}
+.cartao-lobo-chao circle,
+.cartao-lobo-chao path {
+  fill: none;
+  stroke: var(--color-terra-escura);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+  animation: desenha-chao 6s var(--ease-out) infinite;
+}
+.cartao-lobo-chao path {
+  animation-delay: 1.2s;
+}
+@keyframes desenha-chao {
+  0% { stroke-dashoffset: 100; opacity: 1; }
+  45%, 80% { stroke-dashoffset: 0; opacity: 1; }
+  100% { stroke-dashoffset: 0; opacity: 0; }
+}
+.lobo-compasso {
+  transform-origin: 30px 146px;
+  animation: compasso 3s ease-in-out infinite;
+}
+@keyframes compasso {
+  0%, 100% { transform: rotate(-7deg); }
+  50% { transform: rotate(9deg); }
+}
+.arquimedes-busto {
+  transform-origin: 70px 166px;
+  animation: pensa 5s ease-in-out infinite;
+}
+@keyframes pensa {
+  0%, 100% { transform: rotate(0); }
+  50% { transform: rotate(-2.5deg) translateY(-1px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lobo-compasso,
+  .arquimedes-busto,
+  .cartao-lobo-chao circle,
+  .cartao-lobo-chao path {
+    animation: none;
+    stroke-dashoffset: 0;
+  }
+}
+
+/* ---------- Sobre como página de revista: fotos no meio do texto, alternando os lados ---------- */
+@media (min-width: 768px) {
+  /* 1ª foto: à esquerda, com o texto contornando. Da 2ª em diante: em duplas, lado a lado. */
+  .prosa-sobre > .figura {
+    clear: both;
+    float: left;
+    margin-top: 0.4rem;
+    margin-bottom: 1.25rem;
+  }
+  .prosa-sobre > .figura:first-of-type {
+    width: 38%;
+    margin-right: 2.25rem;
+  }
+  .prosa-sobre > .figura:nth-of-type(n + 2) {
+    width: calc(50% - 1.1rem);
+  }
+  .prosa-sobre > .figura:nth-of-type(2n + 2) {
+    margin-right: 2.2rem;
+  }
+  .prosa-sobre > .figura:nth-of-type(2n + 3) {
+    clear: none;
+  }
+  .prosa-sobre > .figura:nth-of-type(n + 2) + p {
+    clear: both;
+  }
+  .prosa-sobre > .figura figcaption {
+    text-align: start;
+  }
+}
+.prosa-sobre > .figura img {
+  width: 100%;
+  max-height: none;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+}
+.prosa-sobre > ul.cartoes,
+.prosa-sobre > ul.numeros,
+.prosa-sobre > blockquote,
+.pagina-sobre .cartao-lobo {
+  clear: both;
+}
+.pagina-sobre::after {
+  content: "";
+  display: block;
+  clear: both;
+}
+
+/* ---------- Sobre: capítulos numerados e índice que acompanha a leitura ---------- */
+.capitulos-sobre {
+  counter-reset: cap;
+}
+.capitulos-sobre .prosa-sobre > h2 {
+  clear: both;
+  counter-increment: cap;
+  margin-top: 4.5rem;
+  padding-top: 2.25rem;
+  border-top: 1px solid var(--color-linha);
+  font-size: clamp(1.9rem, 3vw, 2.6rem);
+  letter-spacing: -0.025em;
+}
+.capitulos-sobre .prosa-sobre:first-child > h2:first-child {
+  margin-top: 0;
+}
+.capitulos-sobre .prosa-sobre > h2::before {
+  content: counter(cap, decimal-leading-zero);
+  display: block;
+  width: fit-content;
+  margin-bottom: 0.9rem;
+  padding: 0.15rem 0.7rem;
+  border-radius: 999px;
+  background: var(--color-lima);
+  font-size: 0.95rem;
+  font-weight: 700;
+  letter-spacing: 0;
+  color: var(--color-terra-escura);
+}
+.indice-sobre ol {
+  border-left: 2px solid var(--color-linha);
+}
+.indice-marca {
+  position: absolute;
+  left: -2px;
+  top: 0;
+  width: 2px;
+  background: var(--color-mar);
+  border-radius: 2px;
+  transition:
+    transform 300ms var(--ease-out),
+    height 300ms var(--ease-out);
+}
+.indice-sobre li,
+.indice-item {
+  text-align: start;
+  hyphens: manual;
+}
+.indice-item {
+  display: grid;
+  grid-template-columns: 2rem 1fr;
+  gap: 0.5rem;
+  padding: 0.6rem 0 0.6rem 1.1rem;
+  font-family: var(--font-display);
+  font-size: 0.98rem;
+  font-weight: 600;
+  line-height: 1.3;
+  color: color-mix(in oklab, var(--color-terra) 70%, transparent);
+  transition: color 150ms ease;
+}
+.indice-num {
+  font-variant-numeric: tabular-nums;
+  color: color-mix(in oklab, var(--color-mar) 70%, transparent);
+}
+.indice-item[aria-current] {
+  color: var(--color-terra-escura);
+}
+.indice-item[aria-current] .indice-num {
+  color: var(--color-mar);
+}
+@media (hover: hover) and (pointer: fine) {
+  .indice-item:hover {
+    color: var(--color-terra-escura);
+  }
+}
+/* Fotos, cartões e números sobem de leve ao entrar na tela (uma vez; só onde o navegador sabe animar pela rolagem). */
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .capitulos-sobre .prosa-sobre > :is(.figura, ul.cartoes, ul.numeros, blockquote),
+    .capitulos-sobre .cartao-lobo {
+      animation: sobe-ao-ver linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 40%;
+    }
+  }
+}
+@keyframes sobe-ao-ver {
+  from {
+    opacity: 0;
+    transform: translateY(24px);
+  }
+}
+
+/* ---------- Wolf Press: o lobo repórter do painel (separado do lobinho do site) ---------- */
+.wolf-respira {
+  transform-origin: 50% 85%;
+  animation: wolf-respira 5s ease-in-out infinite;
+}
+@keyframes wolf-respira {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.025) rotate(-0.6deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wolf-respira { animation: none; }
+}
