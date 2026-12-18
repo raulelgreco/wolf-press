@@ -1,14 +1,13 @@
 import { useEffect, useRef, useState } from "react";
-import { mediaUrl, tituloSite } from "../api";
+import { mediaUrl, type PropsModelo } from "../api";
 import { Markdown } from "../markdown";
-import { DICT, isLang, useT } from "../i18n";
+import { useT } from "../i18n";
 import { Titulo } from "../components/titulo";
 import { Mascote } from "../components/identidade";
 import { Arquimedes } from "../components/arquimedes";
 import { reduzMovimento } from "../components/reveal";
-import { useSite } from "./publico";
+import { useSite } from "../routes/publico";
 
-export const meta = ({ params, matches }: { params: { lang?: string } } & { matches: readonly unknown[] }) => [{ title: tituloSite(DICT[isLang(params.lang) ? params.lang : "pt"].sobre, matches) }];
 
 /** Cartão verde com o lobinho (compasso na pata) e Arquimedes desenhando no chão. Texto vem do Sobre, entre [[lobo]] e [[/lobo]]. */
 function CartaoLobo({ texto }: { texto: string }) {
@@ -100,8 +99,9 @@ function Indice({ raiz, chave }: { raiz: React.RefObject<HTMLElement | null>; ch
   );
 }
 
-export default function Sobre() {
-  const { sobre, site } = useSite();
+export default function Sobre({ pagina }: PropsModelo) {
+  const { site } = useSite();
+  const sobre = { title: pagina.title, lead: pagina.lead, body: pagina.body, photo: pagina.foto };
   const { t } = useT();
   const raiz = useRef<HTMLDivElement>(null);
   // Apresentação = o que vem antes do primeiro capítulo (## ...).

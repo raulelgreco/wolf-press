@@ -1,22 +1,18 @@
 import { useState } from "react";
 import { Link } from "react-router";
-import type { Route } from "./+types/noticias";
-import { api, fmtData, mediaUrl, qLang, type Post, tituloSite } from "../api";
-import { DICT, isLang, useT } from "../i18n";
+import { api, fmtData, mediaUrl, type Lista, type Post, type PropsModelo } from "../api";
+import { useT } from "../i18n";
 import { Assunto } from "../components/tema";
 import { Emblema } from "../components/identidade";
 import { Reveal } from "../components/reveal";
-import { useSecao } from "../components/menu";
 import { Titulo, Vazio } from "../components/titulo";
 
 /** Acervo: todas as matérias, uma embaixo da outra, com foto, título e o resumo feito pela IA. */
-const PAGINA = 20;
-type Lista = { posts: Post[]; more: boolean };
+export const POR_VEZ = 20;
 
-export const clientLoader = ({ params }: Route.ClientLoaderArgs) => api<Lista>(`/posts?limit=${PAGINA}${qLang(params.lang, "&")}`);
-export const meta = ({ params, matches }: { params: { lang?: string }; matches: readonly unknown[] }) => [{ title: tituloSite(DICT[isLang(params.lang) ? params.lang : "pt"].noticias, matches) }];
 
-function Linha({ p }: { p: Post }) {
+/** Uma matéria: em linha (lista com destaques) ou em cartão (grade). */
+function Linha({ p, grade = false }: { p: Post; grade?: boolean }) {
   const { t, to, locale } = useT();
   const resumo = p.resumoIa || p.excerpt;
   return (
@@ -24,7 +20,7 @@ function Linha({ p }: { p: Post }) {
       <Link
         to={to(`/materias/${p.slug}`)}
         viewTransition
-        className="group grid gap-5 border-b border-linha py-8 transition-transform duration-200 ease-[var(--ease-out)] active:scale-[0.995] sm:grid-cols-[minmax(0,18rem)_1fr] sm:gap-8"
+        className={`group grid gap-5 transition-transform duration-200 ease-[var(--ease-out)] active:scale-[0.995] ${grade ? "content-start" : "border-b border-linha py-8 sm:grid-cols-[minmax(0,18rem)_1fr] sm:gap-8"}`}
       >
         <div className="aspect-[16/10] overflow-hidden rounded-2xl bg-creme">
           {p.cover ? (
@@ -41,7 +37,7 @@ function Linha({ p }: { p: Post }) {
             </span>
           )}
         </div>
-        <div className="self-center">
+        <div className={grade ? "" : "self-center"}>
           <p className="text-sm font-medium text-mar-escuro">
             <Assunto p={p} />
             <time dateTime={p.publishedAt ?? undefined}>{fmtData(p.publishedAt, undefined, locale)}</time>
@@ -66,9 +62,9 @@ function Linha({ p }: { p: Post }) {
   );
 }
 
-export default function Noticias({ loaderData }: Route.ComponentProps) {
+export default function Noticias({ pagina, posts }: PropsModelo) {
+  const loaderData = posts ?? { posts: [], more: false };
   const { t, q } = useT();
-  const sec = useSecao("noticias");
   const [lista, setLista] = useState<Lista>(loaderData);
   // Ao trocar de idioma o loader traz outra lista; recomeça dela.
   const [origem, setOrigem] = useState(loaderData);
@@ -81,7 +77,7 @@ export default function Noticias({ loaderData }: Route.ComponentProps) {
   async function mais() {
     setCarregando(true);
     try {
-      const r = await api<Lista>(`/posts?limit=${PAGINA}&offset=${lista.posts.length}${q ? `&${q}` : ""}`);
+      const r = await api<Lista>(`/posts?limit=${POR_VEZ}&offset=${lista.posts.length}${pagina.opcoes.categorias?.length ? `&tema=${pagina.opcoes.categorias.join(",")}` : ""}${q ? `&${q}` : ""}`);
       setLista((l) => ({ posts: [...l.posts, ...r.posts], more: r.more }));
     } finally {
       setCarregando(false);
@@ -90,14 +86,14 @@ export default function Noticias({ loaderData }: Route.ComponentProps) {
 
   return (
     <>
-      <Titulo texto={sec.texto(t.acervoTexto)}>{sec.nome(t.noticias)}</Titulo>
+      <Titulo texto={pagina.lead || t.acervoTexto}>{pagina.title}</Titulo>
       {lista.posts.length === 0 ? (
         <Vazio>{t.proximas}</Vazio>
       ) : (
         <div className="container-site pb-16">
-          <Reveal as="ul" className="border-t border-linha">
+          <Reveal as="ul" className={pagina.modelo === "grade" ? "grid gap-x-6 gap-y-12 sm:grid-cols-2 lg:grid-cols-3" : "border-t border-linha"}>
             {lista.posts.map((p) => (
-              <Linha key={p.id} p={p} />
+              <Linha key={p.id} p={p} grade={pagina.modelo === "grade"} />
             ))}
           </Reveal>
           {lista.more && (

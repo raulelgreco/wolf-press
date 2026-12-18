@@ -1,9 +1,9 @@
 import { tituloSite } from "../api";
 import { Link } from "react-router";
 import { Mascote } from "../components/marca";
-import { DICT, isLang, useT } from "../i18n";
+import { DICT, langDoCaminho, useT } from "../i18n";
 
-export const meta = ({ params, matches }: { params: { lang?: string } } & { matches: readonly unknown[] }) => [{ title: tituloSite(DICT[isLang(params.lang) ? params.lang : "pt"].naoEncontrada, matches) }];
+export const meta = ({ location, matches }: { location: { pathname: string }; matches: readonly unknown[] }) => [{ title: tituloSite(DICT[langDoCaminho(location.pathname)].naoEncontrada, matches) }];
 
 export default function NaoEncontrado() {
   const { t, to } = useT();

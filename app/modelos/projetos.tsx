@@ -1,14 +1,10 @@
 import { useEffect, useRef } from "react";
 import { Link } from "react-router";
-import { api, enderecoProjeto, mediaUrl, primeiroParagrafo, qLang, type Item, tituloSite } from "../api";
-import { DICT, isLang, useT } from "../i18n";
+import { enderecoItem, mediaUrl, primeiroParagrafo, type Item, type Pagina, type PropsModelo } from "../api";
+import { useT } from "../i18n";
 import { Reveal, reduzMovimento, temMouse } from "../components/reveal";
-import { useSecao } from "../components/menu";
 import { Titulo, Vazio } from "../components/titulo";
 
-export const clientLoader = ({ params }: { params: { lang?: string } }) =>
-  api<Item[]>(`/items/projeto${qLang(params.lang)}`);
-export const meta = ({ params, matches }: { params: { lang?: string } } & { matches: readonly unknown[] }) => [{ title: tituloSite(DICT[isLang(params.lang) ? params.lang : "pt"].projetos, matches) }];
 
 /** Inclinação 3D que segue o mouse com interpolação (mola), só com mouse e sem "reduzir movimento". */
 function useInclinar() {
@@ -59,14 +55,14 @@ const ceu = (s: string) => {
   return `radial-gradient(circle at ${20 + (h % 60)}% ${30 + (h % 40)}%, ${bola} 0 22%, transparent 22.5%), ${base}`;
 };
 
-function Projeto({ it, grande }: { it: Item; grande: boolean }) {
+function Projeto({ it, grande, pagina }: { it: Item; grande: boolean; pagina: Pagina }) {
   const ref = useInclinar();
   const { to, t } = useT();
   return (
     <li className={grande ? "md:col-span-2" : ""}>
       <div ref={ref} className="h-full will-change-transform">
         <Link
-          to={to(enderecoProjeto(it))}
+          to={to(enderecoItem(pagina, it))}
           viewTransition
           className="group flex h-full flex-col overflow-hidden rounded-[2rem] bg-white shadow-[inset_0_0_0_1px_var(--color-linha)] transition-transform duration-200 ease-[var(--ease-out)] active:scale-[0.985]"
         >
@@ -102,18 +98,17 @@ function Projeto({ it, grande }: { it: Item; grande: boolean }) {
   );
 }
 
-export default function Projetos({ loaderData }: { loaderData: Item[] }) {
+export default function Projetos({ pagina, itens: loaderData }: PropsModelo) {
   const { t } = useT();
-  const sec = useSecao("projetos");
   return (
     <>
-      <Titulo texto={sec.texto(t.projetosTexto)}>{sec.nome(t.projetos)}</Titulo>
+      <Titulo texto={pagina.lead || t.projetosTexto}>{pagina.title}</Titulo>
       {loaderData.length === 0 ? (
         <Vazio>{t.projetosVazio}</Vazio>
       ) : (
         <Reveal as="ul" className="container-site grid gap-6 md:grid-cols-2">
           {loaderData.map((it, i) => (
-            <Projeto key={it.id} it={it} grande={i % 5 === 0} />
+            <Projeto key={it.id} it={it} grande={i % 5 === 0} pagina={pagina} />
           ))}
         </Reveal>
       )}

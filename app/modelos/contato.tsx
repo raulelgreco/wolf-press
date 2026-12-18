@@ -1,19 +1,19 @@
 import { useState, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router";
-import { api, ApiError, tituloSite } from "../api";
+import { api, ApiError, type PropsModelo } from "../api";
 import { Markdown } from "../markdown";
 import { Reveal } from "../components/reveal";
-import { DICT, isLang, useT } from "../i18n";
+import { useT } from "../i18n";
 import { Titulo } from "../components/titulo";
 import { Mascote } from "../components/marca";
 import { Redes } from "../components/redes";
-import { useSite } from "./publico";
+import { useSite } from "../routes/publico";
 
-export const meta = ({ params, matches }: { params: { lang?: string } } & { matches: readonly unknown[] }) => [{ title: tituloSite(DICT[isLang(params.lang) ? params.lang : "pt"].contato, matches) }];
 
 type Estado = "pronto" | "enviando" | "enviado";
-export default function Contato() {
-  const { contato, site } = useSite();
+export default function Contato({ pagina }: PropsModelo) {
+  const { site } = useSite();
+  const contato = { title: pagina.title, body: pagina.body };
   const { t, to } = useT();
   const ROTULO: Record<Estado, string> = { pronto: t.enviar, enviando: t.enviando, enviado: t.enviado };
   // As mensagens de campo do servidor são em português: aqui viram a frase do idioma da página.

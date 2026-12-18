@@ -5,7 +5,7 @@ import { Cabeca } from "../ui";
 import { useT } from "../idioma";
 
 // ---------- lixeira ----------
-export type NaLixeira = { id: string; kind: "post" | "item"; title: string; secao: string | null; deleted_at: string };
+export type NaLixeira = { id: string; kind: "post" | "item" | "pagina"; title: string; secao: string | null; deleted_at: string };
 
 export function Lixeira() {
   const { t, data } = useT();
@@ -29,7 +29,7 @@ export function Lixeira() {
                 <span className="min-w-0">
                   <span className="block truncate font-medium">{x.title}</span>
                   <span className="text-xs text-terra/75">
-                    {x.kind === "post" ? t.materia : t.nomeSecao(x.secao ?? "")} · {t.excluidaEm(data(x.deleted_at, { dateStyle: "short" }))} · {t.someEm(dias)}
+                    {x.kind === "post" ? t.materia : x.kind === "pagina" ? t.itemPagina : t.nomeSecao(x.secao ?? "")} · {t.excluidaEm(data(x.deleted_at, { dateStyle: "short" }))} · {t.someEm(dias)}
                   </span>
                 </span>
                 <span className="flex flex-wrap gap-2">

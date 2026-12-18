@@ -57,6 +57,38 @@ export const ItemInput = z.object({
   // Só em Publicações: que tipo de publicação é.
   // Publicações: artigo, evento, livro, capitulo, academico. Atuação: area (cartão de área) ou trabalho (onde trabalha).
   tipo: z.enum(["", "artigo", "evento", "livro", "capitulo", "academico", "area", "trabalho", "catalogo", "info"]).default(""),
+  // Campos dos tipos de página da B4 (app/tipos.ts). Botão: link https ou número de WhatsApp.
+  extra: z
+    .strictObject({
+      fim: text(40).optional(),
+      galeria: z.array(z.uuid()).max(40).optional(),
+      arquivo: z.uuid().nullable().optional(),
+      preco: text(40).optional(),
+      botao: z.strictObject({ rotulo: text(40), link: text(300) }).optional(),
+      categoria: text(60).optional(),
+    })
+    .default({}),
+});
+
+/** Endereços que pertencem ao sistema e não podem virar página. */
+export const RESERVADOS = ["admin", "api", "materias", "categorias", "busca", "en", "it", "es", "pt", "assets", "instalar", "sitemap", "robots"];
+const slugPagina = z
+  .string()
+  .trim()
+  .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "Use só letras minúsculas, números e hífen")
+  .max(80)
+  .refine((s) => !RESERVADOS.includes(s), "Endereço reservado pelo sistema");
+export const PaginaInput = z.object({
+  slug: slugPagina,
+  tipo: z.string(),
+  modelo: z.string(),
+  title: z.string().trim().min(1).max(120),
+  lead: text(400),
+  body: text(50_000),
+  foto: mediaId,
+  opcoes: z.strictObject({ categorias: z.array(z.string().max(40)).max(30).optional(), fim: text(20_000).optional() }).default({}),
+  seo: Seo,
+  published: z.boolean().default(true),
 });
 
 const Link = z.object({ label: z.string().trim().min(1).max(40), url: z.url({ protocol: /^https$/ }).max(300) });

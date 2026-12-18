@@ -11,7 +11,7 @@ export type Privacidade = { title: string; body: string; seo?: Seo };
 export type PaginaAtuacao = { title: string; lead: string; body: string; fim: string; seo?: Seo };
 export type { Config } from "../worker/config";
 export type ConfigPublica = Omit<import("../worker/config").Config, "email">;
-export type SiteData = { site: Site; sobre: Sobre; contato: Contato; privacidade: Privacidade; atuacao: PaginaAtuacao; config: ConfigPublica };
+export type SiteData = { site: Site; sobre: Sobre; contato: Contato; privacidade: Privacidade; atuacao: PaginaAtuacao; config: ConfigPublica; paginas: { id: string; slug: string; title: string; tipo: string }[] };
 export type Post = {
   id: string;
   slug: string;
@@ -51,7 +51,28 @@ export type Item = {
   slug: string;
   seo: Seo | null;
   tipo: "" | "artigo" | "evento" | "livro" | "capitulo" | "academico" | "area" | "trabalho" | "catalogo" | "info";
+  pagina_id?: string | null;
+  extra: { fim?: string; galeria?: string[]; arquivo?: string | null; preco?: string; botao?: { rotulo: string; link: string }; categoria?: string };
 };
+
+/** Página criada no painel (B4); o tipo e o modelo escolhem o desenho (app/tipos.ts, app/modelos/). */
+export type Pagina = {
+  id: string;
+  slug: string;
+  tipo: string;
+  modelo: string;
+  title: string;
+  lead: string;
+  body: string;
+  foto: string | null;
+  opcoes: { categorias?: string[]; fim?: string };
+  seo: Seo | null;
+  published: boolean;
+};
+export type Lista = { posts: Post[]; more: boolean };
+/** O que cada modelo recebe: a página, os itens dela e, nas de notícias, a primeira leva de matérias. */
+export type Arquivos = Record<string, { name: string; mime: string; bytes: number }>;
+export type PropsModelo = { pagina: Pagina; itens: Item[]; posts?: Lista; arquivos?: Arquivos };
 
 /** Título da aba igual ao que o servidor manda ao Google: "Página | nome do site". */
 export const tituloSite = (t: string, matches: readonly unknown[]) => {
@@ -101,7 +122,7 @@ export const qLang = (lang: string | undefined, sep: "?" | "&" = "?") =>
   lang === "en" || lang === "it" || lang === "es" ? `${sep}lang=${lang}` : "";
 
 /** Endereço da página de um projeto: o slug, ou o id quando não há slug. */
-export const enderecoProjeto = (it: Pick<Item, "slug" | "id">) => `/projetos/${it.slug || it.id}`;
+export const enderecoItem = (pagina: Pick<Pagina, "slug">, it: Pick<Item, "slug" | "id">) => `/${pagina.slug}/${it.slug || it.id}`;
 
 /** Primeiro parágrafo do texto, sem marcações: resumo do cartão e abertura da página do projeto. */
 export function primeiroParagrafo(md: string) {

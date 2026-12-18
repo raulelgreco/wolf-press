@@ -338,3 +338,37 @@ describe("categorias", () => {
     expect((await salvar(cookie, [...lista, { chave: "arte", nomes: nomes(""), cor: "lima", subtemas: [] }])).status).toBe(400);
   });
 });
+
+describe("mídia: arquivos para baixar", () => {
+  const enviar = (cookie: string, nome: string, corpo: BodyInit, extra: Record<string, string> = {}) =>
+    SELF.fetch(`${ORIGIN}/api/admin/media`, { method: "POST", headers: { cookie, origin: ORIGIN, "x-nome": encodeURIComponent(nome), ...extra }, body: corpo });
+  const bytes = (...partes: (string | number[])[]) => new Uint8Array(partes.flatMap((p) => (typeof p === "string" ? [...new TextEncoder().encode(p)] : p)));
+
+  it("aceita PDF, Word, planilha e texto verdadeiros e entrega sempre como download", async () => {
+    const cookie = await login();
+    const pdf = await enviar(cookie, "Plano de aula 1º bimestre.pdf", bytes("%PDF-1.7\n", "conteúdo"));
+    expect(pdf.status).toBe(201);
+    const { id } = (await pdf.json()) as { id: string };
+    const g = await SELF.fetch(`${ORIGIN}/api/media/${id}`);
+    expect(g.headers.get("content-type")).toBe("application/pdf");
+    expect(g.headers.get("content-disposition")).toMatch(/^attachment; filename="Plano de aula 1. bimestre\.pdf"; filename\*=UTF-8''Plano%20de%20aula%201%C2%BA%20bimestre\.pdf$/);
+    expect(g.headers.get("x-content-type-options")).toBe("nosniff");
+    expect((await enviar(cookie, "notas.xlsx", bytes([0x50, 0x4b, 3, 4], "resto"))).status).toBe(201);
+    expect((await enviar(cookie, "antigo.doc", bytes([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1], "resto"))).status).toBe(201);
+    expect((await enviar(cookie, "lista.csv", "nome;nota\nAna;10\n")).status).toBe(201);
+    expect((await enviar(cookie, "aula.mp3", bytes("ID3", [3, 0, 0]))).status).toBe(201);
+    const lista = (await (await api("/admin/media", { headers: { cookie } })).json()) as { mime: string; name: string }[];
+    expect(lista.find((m) => m.name.endsWith(".xlsx"))?.mime).toBe("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+  });
+
+  it("recusa conteúdo que não bate com a extensão, tipos perigosos e arquivo grande", async () => {
+    const cookie = await login();
+    expect((await enviar(cookie, "falso.pdf", "<html><script>alert(1)</script></html>")).status).toBe(400);
+    expect((await enviar(cookie, "falso.docx", "%PDF-1.4")).status).toBe(400);
+    expect((await enviar(cookie, "texto.txt", bytes("abc", [0], "def"))).status).toBe(400);
+    expect((await enviar(cookie, "desenho.svg", "<svg onload=alert(1)></svg>")).status).toBe(415);
+    expect((await enviar(cookie, "pagina.html", "<html></html>")).status).toBe(415);
+    expect((await enviar(cookie, "programa.exe", bytes("MZ", [0, 0]))).status).toBe(415);
+    expect((await enviar(cookie, "grande.pdf", "%PDF-", { "content-length": String(26 * 1024 * 1024) })).status).toBe(413);
+  });
+});

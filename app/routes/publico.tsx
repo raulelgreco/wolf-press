@@ -3,29 +3,26 @@ import { isbot } from "isbot";
 import { Link, Outlet, redirect, useLocation, useRouteLoaderData } from "react-router";
 import type { Route } from "./+types/publico";
 import { api, qLang, type SiteData } from "../api";
-import { Cabecalho, Idiomas, useSecoes } from "../components/menu";
+import { Cabecalho, Idiomas, useMenu } from "../components/menu";
 import { Logo, Mascote } from "../components/marca";
 import { Redes } from "../components/redes";
 import { ImagemMidia } from "../components/identidade";
 import { BarraAdmin } from "../components/barra-admin";
 import logoAgenzia from "../assets/agenzia-italia.svg?url";
-import { comLang, isLang, LOCALE, semLang, useT } from "../i18n";
-import { secaoAtiva, secaoDoCaminho } from "../secoes";
+import { comLang, isLang, langDoCaminho, LOCALE, semLang, useT } from "../i18n";
 
 /** Escolha feita no seletor PT | EN | IT | ES: depois dela, o site nunca mais troca o idioma sozinho. */
 export const IDIOMA_ESCOLHIDO = "idioma-escolhido";
 let primeiraVisita = true;
 
-export async function clientLoader({ params, request }: Route.ClientLoaderArgs) {
-  // /pt/... não existe (português fica na raiz); qualquer outro prefixo desconhecido é 404.
-  if (params.lang && (!isLang(params.lang) || params.lang === "pt")) throw new Response("", { status: 404 });
+export async function clientLoader({ request }: Route.ClientLoaderArgs) {
+  // Prefixo de idioma vem do endereço (/en, /it, /es); português fica na raiz.
+  const l = langDoCaminho(new URL(request.url).pathname);
+  const params = { lang: l === "pt" ? undefined : l };
   const dados = api<SiteData>(`/site${qLang(params.lang)}`);
   // Idioma desligado no painel: o endereço não existe.
   const ativos: string[] = (await dados).config.idiomas.ativos;
   if (params.lang && !ativos.includes(params.lang)) throw new Response("", { status: 404 });
-  // Seção desligada no painel (Aparência → Menu e seções): o endereço não existe.
-  const secao = secaoDoCaminho(semLang(new URL(request.url).pathname));
-  if (secao && !secaoAtiva((await dados).config.secoes, secao)) throw new Response("", { status: 404 });
   // Só na chegada ao site, num endereço em português, e se a pessoa nunca escolheu idioma:
   // abre no idioma do país dela. Links com idioma (/en/...) abrem sempre como estão.
   if (primeiraVisita) {
@@ -104,7 +101,7 @@ function Credito({ texto }: { texto: string }) {
 export default function Publico() {
   const { site } = useSite();
   const { t, to, lang } = useT();
-  const secoes = useSecoes();
+  const { itens: rodape } = useMenu("rodape");
   useEffect(() => {
     document.documentElement.lang = LOCALE[lang];
   }, [lang]);
@@ -133,15 +130,23 @@ export default function Publico() {
               </a>
             )}
           </div>
-          <nav aria-label={t.secoes} className="font-medium">
-            <Linha>
-              {secoes.map((s) => (
-                <Link key={s.to} to={to(s.to)} viewTransition className="link">
-                  {s.nome}
-                </Link>
-              ))}
-            </Linha>
-          </nav>
+          {rodape.length > 0 && (
+            <nav aria-label={t.secoes} className="font-medium">
+              <Linha>
+                {rodape.map((s, i) =>
+                  s.to.startsWith("/") ? (
+                    <Link key={`${i}${s.to}`} to={to(s.to)} viewTransition className="link">
+                      {s.nome}
+                    </Link>
+                  ) : (
+                    <a key={`${i}${s.to}`} href={s.to} target="_blank" rel="noopener noreferrer" className="link">
+                      {s.nome}
+                    </a>
+                  ),
+                )}
+              </Linha>
+            </nav>
+          )}
           {site.links.length > 0 && (
             <nav aria-label={t.redes} className="text-creme/85">
               <Redes links={site.links} modo="icone" itemClass="bg-creme/10 text-creme hover:bg-lima hover:text-terra-escura" />

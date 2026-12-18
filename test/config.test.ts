@@ -94,19 +94,72 @@ describe("chave de categoria nova", () => {
   });
 });
 
-describe("secoesDoMenu", () => {
-  it("segue a ordem, tira as desligadas e usa o nome do idioma ou o padrão", async () => {
-    const { secoesDoMenu, SECOES_PADRAO } = await import("../app/secoes");
+describe("itensDoMenu", () => {
+  it("segue a ordem, usa o rótulo do idioma (ou o nome da página), tira rascunho e monta submenus", async () => {
+    const { itensDoMenu } = await import("../app/menus");
     const { DICT } = await import("../app/i18n");
-    const s = structuredClone(SECOES_PADRAO);
-    s.ordem = ["inicio", "contato", "noticias", "sobre", "publicacoes", "atuacao", "palestras", "projetos"];
-    s.itens.palestras.ativa = false;
-    s.itens.publicacoes.nome.pt = "Livros";
-    const pt = secoesDoMenu(s, DICT.pt, "pt");
-    expect(pt.map((x) => x.to)).toEqual(["/", "/contato", "/noticias", "/sobre", "/publicacoes", "/atuacao", "/projetos"]);
-    expect(pt.find((x) => x.id === "publicacoes")?.nome).toBe("Livros");
-    expect(secoesDoMenu(s, DICT.en, "en").find((x) => x.id === "publicacoes")?.nome).toBe("Publications");
-    s.itens.noticias.ativa = false; // nunca desliga
-    expect(secoesDoMenu(s, DICT.pt, "pt").some((x) => x.id === "noticias")).toBe(true);
+    const vazio = { pt: "", en: "", it: "", es: "" };
+    const paginas = [
+      { id: "p1", slug: "sobre", title: "Quem sou", tipo: "texto" },
+      { id: "p2", slug: "livros", title: "Livros", tipo: "publicacoes" },
+    ];
+    const categorias = [{ chave: "filosofia", nomes: { pt: "Filosofia", en: "Philosophy", it: "", es: "" }, cor: "terra" as const, subtemas: [] }];
+    const menu = [
+      { tipo: "inicio" as const, ref: "", rotulo: vazio, filhos: [] },
+      { tipo: "pagina" as const, ref: "p1", rotulo: { ...vazio, pt: "Sobre", en: "About" }, filhos: [
+        { tipo: "pagina" as const, ref: "p2", rotulo: vazio, filhos: [] },
+        { tipo: "pagina" as const, ref: "rascunho", rotulo: vazio, filhos: [] },
+      ] },
+      { tipo: "pagina" as const, ref: "apagada", rotulo: { ...vazio, pt: "Some" }, filhos: [] },
+      { tipo: "categoria" as const, ref: "filosofia", rotulo: vazio, filhos: [] },
+      { tipo: "link" as const, ref: "https://exemplo.com", rotulo: { ...vazio, pt: "Fora" }, filhos: [] },
+    ];
+    const pt = itensDoMenu(menu, paginas, categorias, DICT.pt, "pt");
+    expect(pt.map((x) => [x.to, x.nome])).toEqual([["/", "Início"], ["/sobre", "Sobre"], ["/categorias/filosofia", "Filosofia"], ["https://exemplo.com", "Fora"]]);
+    expect(pt[1]!.filhos.map((x) => [x.to, x.nome])).toEqual([["/livros", "Livros"]]);
+    const it_ = itensDoMenu(menu, paginas, categorias, DICT.it, "it");
+    // Sem rótulo no idioma: página e categoria usam o próprio nome (que já vem traduzido); link volta ao rótulo em português.
+    expect(it_.map((x) => x.nome)).toEqual([DICT.it.inicio, "Quem sou", "Filosofia", "Fora"]);
+    expect(itensDoMenu(menu, paginas, categorias, DICT.en, "en")[1]!.nome).toBe("About");
+  });
+});
+
+describe("camposDoItem", () => {
+  it("dá os campos do tipo na ordem do registro, com o rótulo no idioma do painel", async () => {
+    const { camposDoItem } = await import("../app/tipos");
+    expect(camposDoItem("portfolio", "en").map((c) => c.campo)).toEqual(["subtitle", "date", "image", "galeria", "categoria", "url", "body"]);
+    expect(camposDoItem("portfolio", "en")[0]!.rotulo).toBe("Status or client");
+    expect(camposDoItem("produtos", "it").find((c) => c.campo === "preco")?.rotulo).toBe("Prezzo");
+    expect(camposDoItem("publicacoes", "pt").map((c) => c.campo)).toContain("body");
+    expect(camposDoItem("texto", "pt")).toEqual([]);
+    expect(camposDoItem("nao-existe", "pt")).toEqual([]);
+  });
+});
+
+describe("tipos de página", () => {
+  it("todo tipo tem os 4 nomes, descrição e ao menos um modelo; ids únicos", async () => {
+    const { TIPOS_PAGINA, tipoDe } = await import("../app/tipos");
+    const ids = TIPOS_PAGINA.map((t) => t.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const t of TIPOS_PAGINA) {
+      for (const l of ["pt", "en", "it", "es"] as const) expect(t.nome[l] && t.descricao[l], `${t.id} ${l}`).toBeTruthy();
+      expect(t.modelos.length, t.id).toBeGreaterThan(0);
+      for (const m of t.modelos) for (const l of ["pt", "en", "it", "es"] as const) expect(m.nome[l], `${t.id}/${m.id} ${l}`).toBeTruthy();
+    }
+    for (const id of ["noticias", "texto", "publicacoes", "trajetoria", "palestras", "portfolio", "galeria", "produtos", "repositorio", "contato"]) expect(tipoDe(id), id).toBeTruthy();
+    expect(tipoDe("portfolio")!.modelos.map((m) => m.id)).toEqual(["projetos", "grade", "mosaico"]);
+    expect((tipoDe("produtos")!.itens || { paginaPropria: null }).paginaPropria).toBe(true);
+    expect((tipoDe("galeria")!.itens || { paginaPropria: null }).paginaPropria).toBe(false);
+    expect(tipoDe("texto")!.itens).toBe(false);
+    expect(tipoDe("nada")).toBeUndefined();
+  });
+
+  it("botão: WhatsApp vira wa.me; só https passa; o resto é recusado", async () => {
+    const { linkDoBotao } = await import("../app/tipos");
+    expect(linkDoBotao("+55 (44) 99999-0000")).toBe("https://wa.me/5544999990000");
+    expect(linkDoBotao("https://loja.com/x")).toBe("https://loja.com/x");
+    expect(linkDoBotao("javascript:alert(1)")).toBe("");
+    expect(linkDoBotao("http://x.com")).toBe("");
+    expect(linkDoBotao("123")).toBe("");
   });
 });

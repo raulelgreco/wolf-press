@@ -109,13 +109,16 @@ No painel, em **Configurações → IA e tradução**, cadastre uma chave de IA 
 - [x] Aparência, rodapé, autores, idiomas e e-mail pelo painel
 - [x] Marca do painel: Wolf Press ou a do próprio site
 - [x] Categorias, subcategorias e seções do site (menu, nomes, ordem) editáveis no painel
+- [x] **Páginas com tipo** (só a inicial é fixa): notícias, texto, publicações, trajetória, palestras, portfólio em grade ou mosaico, galeria, vitrine de produtos com WhatsApp, repositório de materiais para baixar e contato
+- [x] **Menus como no WordPress**, com submenus, e endereços que mudam sem quebrar links antigos
+- [ ] Mais tipos de página (eventos, equipe, perguntas frequentes, cursos, depoimentos e outros)
 - [ ] **Temas de aparência**: enviar, pré-visualizar e ativar, e importar cores e fontes de temas de blocos do WordPress
 - [ ] Núcleo separado do conteúdo de demonstração
 - [ ] Instalação em hospedagem com **Node.js** (como o "Setup Node.js App" do cPanel)
 - [ ] **Assistente de instalação** no navegador e botão "Implantar na Cloudflare"
 - [ ] **Versões e atualização pelo painel**, com pacotes assinados, cópia de segurança e volta automática
 - [ ] **Conversor de temas do WordPress**: envie o zip e receba um tema do Wolf Press, com relatório do que não deu para converter
-- [ ] Usuários com papéis, comentários, menus, formulários, cópias de segurança e mais
+- [ ] Usuários com papéis, comentários, formulários, cópias de segurança e mais
 
 ## Como é feito
 
