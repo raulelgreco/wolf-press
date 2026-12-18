@@ -2,11 +2,12 @@
  * Tipos de página (B4): o tipo diz quais campos os itens da página têm no painel e com que nome;
  * o modelo diz o desenho no site. Um tipo novo é só uma combinação de campos e modelos.
  * Leva 1: os tipos das páginas do primeiro site + portfólio, galeria, produtos, repositório e texto livre.
+ * Leva 3: vídeos, podcast, links, vagas, cardápio, glossário, documentos, unidades, apresentação e formulário próprio.
  * Leva 2: equipe, serviços, planos, perguntas, depoimentos, eventos, cursos, linha do tempo, institucional e clientes.
  */
 export type Idioma = "pt" | "en" | "it" | "es";
 export type Nomes = Record<Idioma, string>;
-export type Campo = "subtitle" | "place" | "date" | "fim" | "url" | "image" | "galeria" | "arquivo" | "preco" | "botao" | "body" | "categoria" | "tipo" | "destaque";
+export type Campo = "subtitle" | "place" | "date" | "fim" | "url" | "image" | "galeria" | "arquivo" | "preco" | "botao" | "body" | "categoria" | "tipo" | "destaque" | "video" | "obrigatorio";
 export type TipoPagina = {
   id: string;
   nome: Nomes;
@@ -318,6 +319,94 @@ export const TIPOS_PAGINA: TipoPagina[] = [
     ],
   },
   {
+    id: "videos",
+    nome: n("Vídeos", "Videos", "Video", "Vídeos"),
+    descricao: n("Vídeos do YouTube ou do Vimeo, com título e texto.", "YouTube or Vimeo videos, with title and text.", "Video di YouTube o Vimeo, con titolo e testo.", "Vídeos de YouTube o Vimeo, con título y texto."),
+    itens: { nome: n("Vídeo", "Video", "Video", "Vídeo"), campos: { video: n("Link do vídeo (YouTube ou Vimeo)", "Video link (YouTube or Vimeo)", "Link del video (YouTube o Vimeo)", "Enlace del vídeo (YouTube o Vimeo)"), subtitle: C.resumo, date: C.data, categoria: C.categoria, body: C.texto }, paginaPropria: false },
+    modelos: [
+      { id: "grade", nome: M.grade },
+      { id: "lista", nome: M.lista },
+    ],
+  },
+  {
+    id: "podcast",
+    nome: n("Podcast", "Podcast", "Podcast", "Pódcast"),
+    descricao: n("Episódios em áudio (MP3 da Mídia) para ouvir no site.", "Audio episodes (MP3 from Media) to play on the site.", "Episodi audio (MP3 dai Media) da ascoltare sul sito.", "Episodios de audio (MP3 de Medios) para escuchar en el sitio."),
+    itens: { nome: n("Episódio", "Episode", "Episodio", "Episodio"), campos: { arquivo: n("Áudio (MP3)", "Audio (MP3)", "Audio (MP3)", "Audio (MP3)"), date: C.data, subtitle: C.resumo, image: n("Capa", "Cover", "Copertina", "Portada"), body: n("Notas do episódio", "Episode notes", "Note dell'episodio", "Notas del episodio") }, paginaPropria: false },
+    modelos: [{ id: "lista", nome: M.lista }],
+  },
+  {
+    id: "links",
+    nome: n("Links", "Links", "Link", "Enlaces"),
+    descricao: n("Lista de botões para outros endereços, como nas bios de redes sociais.", "A list of buttons to other addresses, like social media bios.", "Elenco di pulsanti verso altri indirizzi, come nelle bio dei social.", "Lista de botones a otras direcciones, como en las bios de redes sociales."),
+    itens: { nome: n("Link", "Link", "Link", "Enlace"), campos: { url: C.link, subtitle: n("Texto pequeno", "Small text", "Testo piccolo", "Texto pequeño"), image: n("Ícone ou foto", "Icon or photo", "Icona o foto", "Icono o foto") }, paginaPropria: false },
+    modelos: [{ id: "botoes", nome: n("Botões", "Buttons", "Pulsanti", "Botones") }],
+  },
+  {
+    id: "vagas",
+    nome: n("Vagas", "Jobs", "Posizioni aperte", "Empleos"),
+    descricao: n("Vagas de trabalho com local, regime e botão para se candidatar.", "Job openings with location, type and an apply button.", "Posizioni con luogo, tipo di contratto e pulsante per candidarsi.", "Vacantes con lugar, modalidad y botón para postularse."),
+    itens: {
+      nome: n("Vaga", "Job", "Posizione", "Vacante"),
+      campos: {
+        subtitle: n("Regime (ex.: CLT, estágio, remoto)", "Type (e.g. full-time, internship, remote)", "Tipo (es.: tempo pieno, stage, remoto)", "Modalidad (ej.: jornada completa, pasantía, remoto)"),
+        place: n("Local", "Location", "Luogo", "Lugar"),
+        categoria: n("Área", "Area", "Area", "Área"),
+        date: n("Inscrições até", "Apply by", "Candidature entro", "Postulaciones hasta"),
+        botao: n("Botão de candidatura (WhatsApp ou link)", "Apply button (WhatsApp or link)", "Pulsante di candidatura (WhatsApp o link)", "Botón de postulación (WhatsApp o enlace)"),
+        body: C.descricao,
+      },
+      paginaPropria: true,
+    },
+    modelos: [{ id: "lista", nome: M.lista }],
+  },
+  {
+    id: "cardapio",
+    nome: n("Cardápio", "Menu (food)", "Menù", "Carta"),
+    descricao: n("Pratos e bebidas por seção, com descrição e preço.", "Dishes and drinks by section, with description and price.", "Piatti e bevande per sezione, con descrizione e prezzo.", "Platos y bebidas por sección, con descripción y precio."),
+    itens: { nome: n("Prato ou bebida", "Dish or drink", "Piatto o bevanda", "Plato o bebida"), campos: { categoria: n("Seção (ex.: Entradas)", "Section (e.g. Starters)", "Sezione (es.: Antipasti)", "Sección (ej.: Entrantes)"), subtitle: C.descricao, preco: n("Preço", "Price", "Prezzo", "Precio"), image: C.imagem }, paginaPropria: false },
+    modelos: [{ id: "secoes", nome: n("Por seção", "By section", "Per sezione", "Por sección") }],
+  },
+  {
+    id: "glossario",
+    nome: n("Glossário", "Glossary", "Glossario", "Glosario"),
+    descricao: n("Termos e definições em ordem alfabética, com índice de letras.", "Terms and definitions in alphabetical order, with a letter index.", "Termini e definizioni in ordine alfabetico, con indice delle lettere.", "Términos y definiciones en orden alfabético, con índice de letras."),
+    itens: { nome: n("Termo", "Term", "Termine", "Término"), campos: { body: n("Definição", "Definition", "Definizione", "Definición") }, paginaPropria: false },
+    modelos: [{ id: "alfabetico", nome: n("Alfabético", "Alphabetical", "Alfabetico", "Alfabético") }],
+  },
+  {
+    id: "documentos",
+    nome: n("Documentos", "Documents", "Documenti", "Documentos"),
+    descricao: n("Editais, atas e relatórios para baixar, agrupados por ano.", "Notices, minutes and reports to download, grouped by year.", "Bandi, verbali e relazioni da scaricare, raggruppati per anno.", "Convocatorias, actas e informes para descargar, agrupados por año."),
+    itens: { nome: n("Documento", "Document", "Documento", "Documento"), campos: { arquivo: n("Arquivo", "File", "File", "Archivo"), date: C.data, categoria: n("Tipo (ex.: Edital, Ata)", "Type (e.g. Notice, Minutes)", "Tipo (es.: Bando, Verbale)", "Tipo (ej.: Convocatoria, Acta)"), subtitle: C.resumo }, paginaPropria: false },
+    modelos: [{ id: "tabela", nome: n("Tabela por ano", "Table by year", "Tabella per anno", "Tabla por año") }],
+  },
+  {
+    id: "unidades",
+    nome: n("Unidades e endereços", "Locations", "Sedi", "Sedes"),
+    descricao: n("Lojas, escritórios ou campi com endereço, horário, telefone e mapa.", "Stores, offices or campuses with address, hours, phone and map.", "Negozi, uffici o sedi con indirizzo, orari, telefono e mappa.", "Tiendas, oficinas o campus con dirección, horario, teléfono y mapa."),
+    itens: {
+      nome: n("Unidade", "Location", "Sede", "Sede"),
+      campos: { place: n("Endereço", "Address", "Indirizzo", "Dirección"), subtitle: n("Telefone", "Phone", "Telefono", "Teléfono"), body: n("Horário e observações", "Hours and notes", "Orari e note", "Horario y notas"), url: n("Link do mapa", "Map link", "Link della mappa", "Enlace del mapa"), image: C.foto },
+      paginaPropria: false,
+    },
+    modelos: [{ id: "cartoes", nome: M.cartoes }],
+  },
+  {
+    id: "apresentacao",
+    nome: n("Apresentação (página de venda)", "Landing page", "Pagina di presentazione", "Página de presentación"),
+    descricao: n("Uma página de impacto: o primeiro bloco é a capa grande, os outros vêm abaixo.", "A high-impact page: the first block is the big cover, the others follow.", "Una pagina d'impatto: il primo blocco è la copertina grande, gli altri seguono.", "Una página de impacto: el primer bloque es la portada grande, los demás siguen."),
+    itens: { nome: n("Bloco", "Block", "Blocco", "Bloque"), campos: { subtitle: n("Frase curta", "Short line", "Frase breve", "Frase corta"), image: C.imagem, body: C.texto, botao: C.botao }, paginaPropria: false },
+    modelos: [{ id: "landing", nome: n("Capa e blocos", "Cover and blocks", "Copertina e blocchi", "Portada y bloques") }],
+  },
+  {
+    id: "formulario",
+    nome: n("Formulário próprio", "Custom form", "Modulo personalizzato", "Formulario propio"),
+    descricao: n("Monte as perguntas; as respostas chegam em Mensagens.", "Build the questions; answers arrive in Messages.", "Crea le domande; le risposte arrivano in Messaggi.", "Arma las preguntas; las respuestas llegan a Mensajes."),
+    itens: { nome: n("Campo", "Field", "Campo", "Campo"), campos: { tipo: n("Tipo", "Type", "Tipo", "Tipo"), body: n("Opções (uma por linha, só para escolha)", "Options (one per line, choice only)", "Opzioni (una per riga, solo per scelta)", "Opciones (una por línea, solo para elección)"), obrigatorio: n("Obrigatório", "Required", "Obbligatorio", "Obligatorio") }, paginaPropria: false },
+    modelos: [{ id: "simples", nome: n("Simples", "Simple", "Semplice", "Simple") }],
+  },
+  {
     id: "contato",
     nome: n("Contato", "Contact", "Contatti", "Contacto"),
     descricao: n("Texto e formulário; as mensagens chegam em Mensagens.", "Text and form; messages arrive in Messages.", "Testo e modulo; i messaggi arrivano in Messaggi.", "Texto y formulario; los mensajes llegan a Mensajes."),
@@ -358,6 +447,30 @@ export function separarEventos<T extends { date: string; extra: { fim?: string }
       return x && y ? a.date.localeCompare(b.date) : Number(y) - Number(x);
     });
   return { proximos, realizados };
+}
+
+/** Endereço para incorporar o vídeo: só YouTube (pela versão sem rastreio) e Vimeo; qualquer outra coisa → "". */
+export function embedDoVideo(link: string): string {
+  const s = link.trim();
+  const yt =
+    /^https:\/\/(?:www\.|m\.)?youtube\.com\/watch\?(?:[^#]*&)?v=([\w-]{11})(?:[&#]|$)/.exec(s) ??
+    /^https:\/\/(?:www\.|m\.)?youtube\.com\/(?:shorts|embed|live)\/([\w-]{11})(?:[?&#/]|$)/.exec(s) ??
+    /^https:\/\/youtu\.be\/([\w-]{11})(?:[?&#]|$)/.exec(s);
+  if (yt) return `https://www.youtube-nocookie.com/embed/${yt[1]}`;
+  const vi = /^https:\/\/(?:www\.)?vimeo\.com\/(\d{1,12})(?:[?#/]|$)/.exec(s);
+  return vi ? `https://player.vimeo.com/video/${vi[1]}` : "";
+}
+
+/** Glossário: termos por letra inicial sem acento ("#" para número ou símbolo), em ordem alfabética do idioma. */
+export function letrasDoGlossario<T extends { title: string }>(itens: T[], locale: string): [string, T[]][] {
+  const letra = (s: string) => {
+    const l = s.trim().normalize("NFD").replace(/[\u0300-\u036f]/g, "").charAt(0).toUpperCase();
+    return /[A-Z]/.test(l) ? l : "#";
+  };
+  const grupos = new Map<string, T[]>();
+  for (const it of [...itens].filter((x) => x.title.trim()).sort((a, b) => a.title.localeCompare(b.title, locale, { sensitivity: "base" })))
+    grupos.set(letra(it.title), [...(grupos.get(letra(it.title)) ?? []), it]);
+  return [...grupos].sort(([a], [b]) => (a === "#" ? -1 : b === "#" ? 1 : a.localeCompare(b)));
 }
 
 /** "O que inclui" de um plano: uma linha por item, sem linhas vazias nem marcador de lista. */

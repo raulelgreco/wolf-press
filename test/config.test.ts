@@ -124,6 +124,34 @@ describe("itensDoMenu", () => {
   });
 });
 
+describe("tipos da leva 3", () => {
+  it("os 10 tipos existem, com modelo e nomes nos 4 idiomas", async () => {
+    const { tipoDe } = await import("../app/tipos");
+    for (const id of ["videos", "podcast", "links", "vagas", "cardapio", "glossario", "documentos", "unidades", "apresentacao", "formulario"]) {
+      const t = tipoDe(id);
+      expect(t, id).toBeTruthy();
+      expect(t!.modelos.length, id).toBeGreaterThan(0);
+      for (const l of ["pt", "en", "it", "es"] as const) expect(t!.nome[l] && t!.descricao[l], `${id} ${l}`).toBeTruthy();
+    }
+    expect((tipoDe("vagas")!.itens || { paginaPropria: null }).paginaPropria).toBe(true);
+  });
+  it("letrasDoGlossario agrupa por letra sem acento, em ordem do idioma", async () => {
+    const { letrasDoGlossario } = await import("../app/tipos");
+    const g = letrasDoGlossario([{ title: "Ética" }, { title: "abelha" }, { title: "Água" }, { title: "Zinco" }, { title: "3D" }, { title: "" }], "pt-BR");
+    expect(g.map(([l, xs]) => [l, xs.map((x) => x.title)])).toEqual([["#", ["3D"]], ["A", ["abelha", "Água"]], ["E", ["Ética"]], ["Z", ["Zinco"]]]);
+  });
+  it("embedDoVideo só aceita YouTube e Vimeo, e usa o endereço sem rastreio", async () => {
+    const { embedDoVideo } = await import("../app/tipos");
+    expect(embedDoVideo("https://www.youtube.com/watch?v=dQw4w9WgXcQ")).toBe("https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ");
+    expect(embedDoVideo("https://youtube.com/watch?t=5&v=dQw4w9WgXcQ")).toBe("https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ");
+    expect(embedDoVideo("https://youtu.be/dQw4w9WgXcQ")).toBe("https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ");
+    expect(embedDoVideo("https://www.youtube.com/shorts/dQw4w9WgXcQ")).toBe("https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ");
+    expect(embedDoVideo("https://vimeo.com/76979871")).toBe("https://player.vimeo.com/video/76979871");
+    for (const ruim of ["https://youtube.com.mal.com/watch?v=dQw4w9WgXcQ", "javascript:alert(1)", "http://youtu.be/dQw4w9WgXcQ", "https://mal.com/?u=https://youtu.be/dQw4w9WgXcQ", "https://vimeo.com/abc", ""])
+      expect(embedDoVideo(ruim), ruim).toBe("");
+  });
+});
+
 describe("tipos da leva 2", () => {
   it("todo tipo com itens tem campos para traduzir", async () => {
     const { TIPOS_PAGINA } = await import("../app/tipos");

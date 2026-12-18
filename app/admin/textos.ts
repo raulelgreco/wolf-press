@@ -245,6 +245,12 @@ const D = {
   tipoRealizada: q("Palestra realizada (data, evento e local)", "Past talk (date, event and venue)", "Conferenza tenuta (data, evento e luogo)", "Conferencia realizada (fecha, evento y lugar)"),
   tipoCatalogo: q("Catálogo (tema, área, duração, foto e descrição)", "Catalogue (topic, area, duration, photo and description)", "Catalogo (tema, area, durata, foto e descrizione)", "Catálogo (tema, área, duración, foto y descripción)"),
   tipoInfo: q("Informações gerais do catálogo (texto)", "General catalogue information (text)", "Informazioni generali del catalogo (testo)", "Información general del catálogo (texto)"),
+  campoTexto: q("Texto curto", "Short text", "Testo breve", "Texto corto"),
+  campoEmail: q("E-mail", "Email", "E-mail", "Correo electrónico"),
+  campoTelefone: q("Telefone", "Phone", "Telefono", "Teléfono"),
+  campoParagrafo: q("Texto longo", "Long text", "Testo lungo", "Texto largo"),
+  campoOpcoes: q("Escolha entre opções", "Choice from options", "Scelta tra opzioni", "Elección entre opciones"),
+  videoInvalido: q("Use um link do YouTube ou do Vimeo.", "Use a YouTube or Vimeo link.", "Usa un link di YouTube o Vimeo.", "Usa un enlace de YouTube o Vimeo."),
   tipoPublicacao: q("Tipo de publicação", "Publication type", "Tipo di pubblicazione", "Tipo de publicación"),
   comecaHttps: q("Começando com https://", "Starting with https://", "Che inizia con https://", "Empezando por https://"),
   enderecoPagina: q("Endereço da página", "Page address (slug)", "Indirizzo della pagina", "Dirección de la página"),
@@ -421,6 +427,7 @@ const D = {
 
   // ---------- mensagens ----------
   mensagens: q("Mensagens", "Messages", "Messaggi", "Mensajes"),
+  assuntoFormulario: q("Formulário", "Form", "Modulo", "Formulario"),
   nenhumaMensagem: q("Nenhuma mensagem recebida.", "No messages received.", "Nessun messaggio ricevuto.", "No se ha recibido ningún mensaje."),
   naoLida: q("Não lida", "Unread", "Non letto", "No leído"),
   responderEmail: q("Responder por e-mail", "Reply by email", "Rispondi via e-mail", "Responder por correo"),

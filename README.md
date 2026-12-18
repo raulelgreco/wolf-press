@@ -112,7 +112,7 @@ No painel, em **Configurações → IA e tradução**, cadastre uma chave de IA 
 - [x] **Páginas com tipo** (só a inicial é fixa): notícias, texto, publicações, trajetória, palestras, portfólio em grade ou mosaico, galeria, vitrine de produtos com WhatsApp, repositório de materiais para baixar e contato
 - [x] **Menus como no WordPress**, com submenus, e endereços que mudam sem quebrar links antigos
 - [x] Equipe, serviços, planos e preços, perguntas frequentes, depoimentos, eventos, cursos, linha do tempo, institucional e clientes
-- [ ] Vídeos, podcast, links, vagas, cardápio, glossário, documentos, unidades, página de apresentação e formulário próprio
+- [x] Vídeos (YouTube e Vimeo), podcast, links, vagas, cardápio, glossário, documentos, unidades, página de apresentação e formulário próprio
 - [ ] **Temas de aparência**: enviar, pré-visualizar e ativar, e importar cores e fontes de temas de blocos do WordPress
 - [ ] Núcleo separado do conteúdo de demonstração
 - [ ] Instalação em hospedagem com **Node.js** (como o "Setup Node.js App" do cPanel)

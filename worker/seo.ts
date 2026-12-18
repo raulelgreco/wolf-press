@@ -223,6 +223,7 @@ export const csp = (nonce: string, host: string) =>
     "img-src 'self' data: blob:",
     "font-src 'self'",
     "connect-src 'self'",
+    "frame-src https://www.youtube-nocookie.com https://player.vimeo.com", // tipo Vídeos (app/tipos.ts embedDoVideo)
     "object-src 'none'",
     "base-uri 'self'",
     "form-action 'self'",

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { embedDoVideo } from "../app/tipos";
 
 export const KINDS = ["artigo", "atuacao", "palestra", "projeto"] as const;
 export type Kind = (typeof KINDS)[number];
@@ -56,7 +57,8 @@ export const ItemInput = z.object({
   seo: Seo,
   // Só em Publicações: que tipo de publicação é.
   // Publicações: artigo, evento, livro, capitulo, academico. Atuação: area (cartão de área) ou trabalho (onde trabalha).
-  tipo: z.enum(["", "artigo", "evento", "livro", "capitulo", "academico", "area", "trabalho", "catalogo", "info"]).default(""),
+  // Formulário próprio: texto, email, telefone, paragrafo, opcoes.
+  tipo: z.enum(["", "artigo", "evento", "livro", "capitulo", "academico", "area", "trabalho", "catalogo", "info", "texto", "email", "telefone", "paragrafo", "opcoes"]).default(""),
   // Campos dos tipos de página da B4 (app/tipos.ts). Botão: link https ou número de WhatsApp.
   extra: z
     .strictObject({
@@ -67,6 +69,8 @@ export const ItemInput = z.object({
       botao: z.strictObject({ rotulo: text(40), link: text(300) }).optional(),
       categoria: text(60).optional(),
       destaque: z.boolean().optional(),
+      obrigatorio: z.boolean().optional(),
+      video: z.string().trim().max(300).refine((v) => v === "" || embedDoVideo(v) !== "", "Use um link do YouTube ou do Vimeo").optional(),
     })
     .default({}),
 });

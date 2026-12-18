@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { api, SEO_VAZIO, type Item, type Pagina } from "../../api";
 import { CaixaSeo, Campo, CampoArquivo, CampoImagem, Confirmar, EditorTexto, Historico, msgErro, useAviso, useRascunho } from "../../components/admin-ui";
-import { camposDoItem, linkDoBotao, tipoDe, type Campo as CampoTipo } from "../../tipos";
+import { camposDoItem, embedDoVideo, linkDoBotao, tipoDe, type Campo as CampoTipo } from "../../tipos";
 import { Cabeca } from "../ui";
 import { lerJson, slugify } from "../util";
 import { useT } from "../idioma";
@@ -22,7 +22,9 @@ const subtipos = (tipoPagina: string, t: Textos): [string, string][] | null =>
       ? [["area", t.tipoArea], ["trabalho", t.tipoTrabalho]]
       : tipoPagina === "palestras"
         ? [["catalogo", t.tipoCatalogo], ["", t.tipoRealizada], ["info", t.tipoInfo]]
-        : null;
+        : tipoPagina === "formulario"
+          ? [["texto", t.campoTexto], ["email", t.campoEmail], ["telefone", t.campoTelefone], ["paragrafo", t.campoParagrafo], ["opcoes", t.campoOpcoes]]
+          : null;
 
 /** Itens de uma página (#/itens/<página>), ou o editor (#/itens/<página>/novo | <item>). Campos e rótulos vêm do tipo da página. */
 export function ItensDaPagina({ paginaId, item }: { paginaId: string; item?: string }) {
@@ -185,10 +187,16 @@ function EditorItemPagina({ pagina, inicial, onFim }: { pagina: Pagina; inicial:
           <input className="campo" type={DATA_DE_CALENDARIO.has(pagina.tipo) ? "date" : "text"} maxLength={40} value={e_.extra.fim ?? ""} onChange={(ev) => setExtra({ fim: ev.target.value })} />
         </Campo>
       );
-    if (c === "destaque")
+    if (c === "video")
+      return (
+        <Campo key={c} label={rotulo} erro={campos["extra.video"] || (e_.extra.video && !embedDoVideo(e_.extra.video) ? t.videoInvalido : undefined)}>
+          <input className="campo" type="url" maxLength={300} value={e_.extra.video ?? ""} onChange={(ev) => setExtra({ video: ev.target.value.trim() })} />
+        </Campo>
+      );
+    if (c === "destaque" || c === "obrigatorio")
       return (
         <label key={c} className="flex items-center gap-2 text-sm font-semibold text-terra-escura">
-          <input type="checkbox" checked={!!e_.extra.destaque} onChange={(ev) => setExtra({ destaque: ev.target.checked })} />
+          <input type="checkbox" checked={!!e_.extra[c]} onChange={(ev) => setExtra({ [c]: ev.target.checked })} />
           {rotulo}
         </label>
       );

@@ -467,6 +467,26 @@ describe("páginas criadas (B4)", () => {
     expect((await SELF.fetch(`${ORIGIN}/l2-equipe/ana`)).status).toBe(404);
   });
 
+  it("leva 3: página de cada tipo novo com título; vaga tem página própria, link não", async () => {
+    const cookie = await login();
+    const ids: Record<string, string> = {};
+    for (const [tipo, modelo] of [["videos", "grade"], ["podcast", "lista"], ["links", "botoes"], ["vagas", "lista"], ["cardapio", "secoes"], ["glossario", "alfabetico"], ["documentos", "tabela"], ["unidades", "cartoes"], ["apresentacao", "landing"], ["formulario", "simples"]] as const) {
+      ids[tipo] = ((await (await pagina(cookie, { tipo, modelo, slug: `l3-${tipo}`, title: `Leva3 ${tipo}`, published: true })).json()) as { id: string }).id;
+      expect(await (await SELF.fetch(`${ORIGIN}/l3-${tipo}`)).text(), tipo).toMatch(new RegExp(`<title data-seo>Leva3 ${tipo} \\|`));
+    }
+    const item = (pid: string, d: Record<string, unknown>) =>
+      api(`/admin/paginas/${pid}/itens`, { method: "POST", headers: { cookie }, body: JSON.stringify({ published: true, ...d }) });
+    expect((await item(ids.vagas!, { title: "Designer", slug: "designer" })).status).toBe(201);
+    expect(await (await SELF.fetch(`${ORIGIN}/l3-vagas/designer`)).text()).toMatch(/<title data-seo>Designer \|/);
+    expect((await item(ids.links!, { title: "Instagram", slug: "insta", url: "https://instagram.com" })).status).toBe(201);
+    expect((await SELF.fetch(`${ORIGIN}/l3-links/insta`)).status).toBe(404);
+  });
+
+  it("a página só deixa incorporar vídeo do YouTube sem rastreio e do Vimeo", async () => {
+    const csp = (await SELF.fetch(`${ORIGIN}/`)).headers.get("content-security-policy") ?? "";
+    expect(csp).toContain("frame-src https://www.youtube-nocookie.com https://player.vimeo.com");
+  });
+
   it("páginas de categoria e endereços que não existem", async () => {
     expect(await (await SELF.fetch(`${ORIGIN}/categorias/filosofia`)).text()).toMatch(/<title data-seo>Filosofia \|/);
     expect(await (await SELF.fetch(`${ORIGIN}/en/categorias/filosofia`)).text()).toMatch(/<title data-seo>Philosophy \|/);

@@ -25,7 +25,7 @@ export function Mensagens() {
                 <p className="font-medium">
                   {!m.read && <span className="mr-2 inline-block size-2 rounded-full bg-lima" aria-label={t.naoLida} />}
                   {m.name} <span className="text-sm font-normal text-terra/80">{m.email}</span>
-                  <span className="ml-2 rounded-full bg-lima px-2.5 py-0.5 text-xs font-semibold text-terra-escura">{DICT[idioma].assuntos[m.subject as keyof typeof DICT.pt.assuntos] ?? m.subject}</span>
+                  <span className="ml-2 rounded-full bg-lima px-2.5 py-0.5 text-xs font-semibold text-terra-escura">{m.subject === "formulario" ? t.assuntoFormulario : (DICT[idioma].assuntos[m.subject as keyof typeof DICT.pt.assuntos] ?? m.subject)}</span>
                 </p>
                 <span className="text-sm text-terra/80">{data(m.created_at, { dateStyle: "short", timeStyle: "short" })}</span>
               </div>

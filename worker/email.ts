@@ -9,11 +9,11 @@ const b64Linhas = (s: string) => (b64(s).match(/.{1,76}/g) ?? []).join("\r\n");
 const umaLinha = (s: string) => s.replace(/[\r\n]+/g, " ").trim();
 
 /** Monta a mensagem (cabeçalhos + corpo) já pronta para o DATA do SMTP. */
-export function montarMensagem(o: { de: string; para: string; responderPara: string; assunto: string; texto: string; dominio: string }) {
+export function montarMensagem(o: { de: string; para: string; responderPara?: string; assunto: string; texto: string; dominio: string }) {
   return [
     `From: Site ${umaLinha(o.dominio.split(".")[0] ?? o.dominio)} <${umaLinha(o.de)}>`,
     `To: <${umaLinha(o.para)}>`,
-    `Reply-To: <${umaLinha(o.responderPara)}>`,
+    ...(o.responderPara ? [`Reply-To: <${umaLinha(o.responderPara)}>`] : []),
     `Subject: =?UTF-8?B?${b64(umaLinha(o.assunto))}?=`,
     `Date: ${new Date().toUTCString().replace("GMT", "+0000")}`,
     `Message-ID: <${crypto.randomUUID()}@${o.dominio}>`,

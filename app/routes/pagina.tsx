@@ -41,6 +41,17 @@ export const MODELOS: Record<string, () => Promise<Modulo>> = {
   "institucional/cartoes": () => import("../modelos/institucional"),
   "clientes/logos": () => import("../modelos/clientes"),
   "clientes/faixa": () => import("../modelos/clientes"),
+  "videos/grade": () => import("../modelos/videos"),
+  "videos/lista": () => import("../modelos/videos"),
+  "podcast/lista": () => import("../modelos/podcast"),
+  "links/botoes": () => import("../modelos/links"),
+  "vagas/lista": () => import("../modelos/vagas"),
+  "cardapio/secoes": () => import("../modelos/cardapio"),
+  "glossario/alfabetico": () => import("../modelos/glossario"),
+  "documentos/tabela": () => import("../modelos/documentos"),
+  "unidades/cartoes": () => import("../modelos/unidades"),
+  "apresentacao/landing": () => import("../modelos/apresentacao"),
+  "formulario/simples": () => import("../modelos/formulario"),
 };
 // Modelo desconhecido (ex.: tema antigo) cai no texto simples.
 const PADRAO = "texto/simples";

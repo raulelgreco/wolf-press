@@ -50,9 +50,9 @@ export type Item = {
   published: boolean;
   slug: string;
   seo: Seo | null;
-  tipo: "" | "artigo" | "evento" | "livro" | "capitulo" | "academico" | "area" | "trabalho" | "catalogo" | "info";
+  tipo: "" | "artigo" | "evento" | "livro" | "capitulo" | "academico" | "area" | "trabalho" | "catalogo" | "info" | "texto" | "email" | "telefone" | "paragrafo" | "opcoes";
   pagina_id?: string | null;
-  extra: { fim?: string; galeria?: string[]; arquivo?: string | null; preco?: string; botao?: { rotulo: string; link: string }; categoria?: string; destaque?: boolean };
+  extra: { fim?: string; galeria?: string[]; arquivo?: string | null; preco?: string; botao?: { rotulo: string; link: string }; categoria?: string; destaque?: boolean; obrigatorio?: boolean; video?: string };
 };
 
 /** Página criada no painel (B4); o tipo e o modelo escolhem o desenho (app/tipos.ts, app/modelos/). */

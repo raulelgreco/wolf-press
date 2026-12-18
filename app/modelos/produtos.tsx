@@ -64,8 +64,8 @@ export function ItemPagina({ pagina, it }: { pagina: Pagina; it: Item }) {
       <Link to={to(`/${pagina.slug}`)} viewTransition className="link text-sm font-medium text-terra/80">
         ← {pagina.title}
       </Link>
-      <div className="mt-6 grid gap-10 lg:grid-cols-2">
-        <div className="grid gap-3">
+      <div className={`mt-6 grid gap-10 ${fotos.length ? "lg:grid-cols-2" : "max-w-3xl"}`}>
+        <div className={fotos.length ? "grid gap-3" : "hidden"}>
           {fotos.map((f, i) => (
             <img key={f} src={mediaUrl(f)} alt={i === 0 ? it.title : ""} className="w-full rounded-[1.5rem] bg-creme object-cover" />
           ))}
