@@ -450,6 +450,23 @@ describe("páginas criadas (B4)", () => {
     expect(r.arquivos[arq]).toEqual({ name: "aula.pdf", mime: "application/pdf", bytes: 10 });
   });
 
+  it("leva 2: página de cada tipo novo com título; evento e curso têm página própria, pessoa da equipe não", async () => {
+    const cookie = await login();
+    const ids: Record<string, string> = {};
+    for (const [tipo, modelo] of [["equipe", "grade"], ["servicos", "cartoes"], ["planos", "colunas"], ["perguntas", "sanfona"], ["depoimentos", "grade"], ["eventos", "lista"], ["cursos", "grade"], ["linhadotempo", "vertical"], ["institucional", "alternado"], ["clientes", "logos"]] as const) {
+      ids[tipo] = ((await (await pagina(cookie, { tipo, modelo, slug: `l2-${tipo}`, title: `Leva2 ${tipo}`, published: true })).json()) as { id: string }).id;
+      expect(await (await SELF.fetch(`${ORIGIN}/l2-${tipo}`)).text(), tipo).toMatch(new RegExp(`<title data-seo>Leva2 ${tipo} \\|`));
+    }
+    const item = (pid: string, d: Record<string, unknown>) =>
+      api(`/admin/paginas/${pid}/itens`, { method: "POST", headers: { cookie }, body: JSON.stringify({ published: true, ...d }) });
+    expect((await item(ids.eventos!, { title: "Feira", slug: "feira", date: "2027-03-14", place: "Maringá" })).status).toBe(201);
+    expect(await (await SELF.fetch(`${ORIGIN}/l2-eventos/feira`)).text()).toMatch(/<title data-seo>Feira \|/);
+    expect((await item(ids.cursos!, { title: "Python", slug: "python" })).status).toBe(201);
+    expect((await SELF.fetch(`${ORIGIN}/l2-cursos/python`)).status).toBe(200);
+    expect((await item(ids.equipe!, { title: "Ana", slug: "ana" })).status).toBe(201);
+    expect((await SELF.fetch(`${ORIGIN}/l2-equipe/ana`)).status).toBe(404);
+  });
+
   it("páginas de categoria e endereços que não existem", async () => {
     expect(await (await SELF.fetch(`${ORIGIN}/categorias/filosofia`)).text()).toMatch(/<title data-seo>Filosofia \|/);
     expect(await (await SELF.fetch(`${ORIGIN}/en/categorias/filosofia`)).text()).toMatch(/<title data-seo>Philosophy \|/);

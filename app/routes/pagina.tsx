@@ -6,7 +6,7 @@ import { comLang, langDoCaminho } from "../i18n";
 
 type Modulo = { default: ComponentType<PropsModelo> };
 /** Desenho de cada "tipo/modelo" (app/tipos.ts). Carregado sob demanda, como as rotas. */
-const MODELOS: Record<string, () => Promise<Modulo>> = {
+export const MODELOS: Record<string, () => Promise<Modulo>> = {
   "noticias/reflexoes": () => import("../modelos/noticias"),
   "texto/sobre": () => import("../modelos/sobre"),
   "texto/simples": () => import("../modelos/texto"),
@@ -23,6 +23,24 @@ const MODELOS: Record<string, () => Promise<Modulo>> = {
   "repositorio/lista": () => import("../modelos/repositorio"),
   "noticias/grade": () => import("../modelos/noticias"),
   "contato/formulario": () => import("../modelos/contato"),
+  "equipe/grade": () => import("../modelos/equipe"),
+  "equipe/lista": () => import("../modelos/equipe"),
+  "servicos/cartoes": () => import("../modelos/servicos"),
+  "servicos/lista": () => import("../modelos/servicos"),
+  "planos/colunas": () => import("../modelos/planos"),
+  "perguntas/sanfona": () => import("../modelos/perguntas"),
+  "perguntas/lista": () => import("../modelos/perguntas"),
+  "depoimentos/grade": () => import("../modelos/depoimentos"),
+  "depoimentos/lista": () => import("../modelos/depoimentos"),
+  "eventos/lista": () => import("../modelos/eventos"),
+  "eventos/grade": () => import("../modelos/eventos"),
+  "cursos/grade": () => import("../modelos/cursos"),
+  "cursos/lista": () => import("../modelos/cursos"),
+  "linhadotempo/vertical": () => import("../modelos/linhadotempo"),
+  "institucional/alternado": () => import("../modelos/institucional"),
+  "institucional/cartoes": () => import("../modelos/institucional"),
+  "clientes/logos": () => import("../modelos/clientes"),
+  "clientes/faixa": () => import("../modelos/clientes"),
 };
 // Modelo desconhecido (ex.: tema antigo) cai no texto simples.
 const PADRAO = "texto/simples";
