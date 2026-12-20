@@ -15,6 +15,7 @@ import { Perfil } from "./telas/perfil";
 import { ItensDaPagina } from "./telas/itens-pagina";
 import { PaginasCriadas } from "./telas/paginas-criadas";
 import { Aparencia, RodapeTela } from "./telas/aparencia";
+import { Temas } from "./telas/temas";
 import { Autores } from "./telas/autores";
 import { Categorias } from "./telas/categorias";
 import { MenusTela } from "./telas/menus";
@@ -246,7 +247,7 @@ function Tela() {
   if (tela === "paginas") return <PaginasCriadas sub={sub} id={id} />;
   if (tela === "itens" && id) return <ItensDaPagina key={id} paginaId={id} item={rota.item} />;
   if (tela === "mensagens") return <Mensagens />;
-  if (tela === "aparencia") return sub === "rodape" ? <RodapeTela /> : sub === "menus" ? <MenusTela /> : <Aparencia />;
+  if (tela === "aparencia") return sub === "rodape" ? <RodapeTela /> : sub === "menus" ? <MenusTela /> : sub === "temas" ? <Temas /> : <Aparencia />;
   if (tela === "ferramentas") return <Lixeira />;
   if (tela === "usuarios") return sub === "autores" ? <Autores /> : <Perfil />;
   if (tela === "configuracoes") return sub === "ia" ? <Traducao /> : sub === "idiomas" ? <IdiomasTela /> : sub === "email" ? <EmailTela /> : <Pagina key="site" chave="site" />;

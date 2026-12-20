@@ -103,6 +103,34 @@ Antes, troque no `wrangler.jsonc` o `ADMIN_EMAIL`, o `SITE_URL` e, se quiser avi
 
 No painel, em **Configurações → IA e tradução**, cadastre uma chave de IA (Anthropic, OpenAI, Gemini, Groq, NVIDIA ou Z.ai). A cada matéria salva, as traduções são refeitas em segundo plano; o que falhar é tentado de novo a cada 10 minutos.
 
+## Temas
+
+Em **Aparência → Temas** ficam os temas do site. Um tema troca só as **cores, as fontes e a imagem de fundo**; o logo, o ícone, o emblema e o mascote continuam os do site.
+
+- **Três temas prontos**: Clássico, Moderno e Noturno, todos com contraste conferido para leitura.
+- **Ver no site**: abre o site com o tema numa aba nova, só para quem está no painel. Os visitantes não veem nada.
+- **Ativar** guarda o visual de antes como "Visual anterior" (os 3 últimos), para voltar com um clique.
+- **Exportar** gera um `.zip` com `tema.json` e as imagens; **Enviar tema** aceita esse zip de volta.
+- **Temas de blocos do WordPress**: envie o `.zip` do tema (ou só o `theme.json`). Vêm as cores da paleta, as fontes e a imagem de prévia, e aparece um relatório do que ficou de fora (modelos, partes, PHP).
+- **Fontes do Google**: busque entre mais de 1.900 fontes em Personalizar. Ao escolher, os arquivos são copiados para o próprio site, e os visitantes nunca carregam nada do Google.
+
+Formato do `tema.json`:
+
+```json
+{
+  "formato": 1,
+  "nome": "Meu tema",
+  "autor": "Você",
+  "versao": "1.0",
+  "cores": { "papel": "#ffffff", "creme": "#eef1f5", "terra": "#3f4652", "terraEscura": "#111827",
+             "mar": "#2563eb", "marEscuro": "#1d4ed8", "lima": "#5eead4", "limaClara": "#ccfbf1" },
+  "fontes": { "titulos": "Space Grotesk", "texto": "Inter", "marca": "Space Grotesk" },
+  "fundo": { "modo": "cobrir" }
+}
+```
+
+O zip pode trazer também `previa.jpg` e `fundo.jpg` (ou `.png`, `.webp`, `.avif`). Um tema nunca traz código nem CSS.
+
 ## Caminho do projeto
 
 - [x] Painel no estilo WordPress, em 4 idiomas
@@ -113,12 +141,12 @@ No painel, em **Configurações → IA e tradução**, cadastre uma chave de IA 
 - [x] **Menus como no WordPress**, com submenus, e endereços que mudam sem quebrar links antigos
 - [x] Equipe, serviços, planos e preços, perguntas frequentes, depoimentos, eventos, cursos, linha do tempo, institucional e clientes
 - [x] Vídeos (YouTube e Vimeo), podcast, links, vagas, cardápio, glossário, documentos, unidades, página de apresentação e formulário próprio
-- [ ] **Temas de aparência**: enviar, pré-visualizar e ativar, e importar cores e fontes de temas de blocos do WordPress
+- [x] **Temas de aparência**: enviar, pré-visualizar e ativar, e importar cores e fontes de temas de blocos do WordPress; mais de 1.900 fontes do Google, copiadas para o próprio site
 - [ ] Núcleo separado do conteúdo de demonstração
 - [ ] Instalação em hospedagem com **Node.js** (como o "Setup Node.js App" do cPanel)
 - [ ] **Assistente de instalação** no navegador e botão "Implantar na Cloudflare"
 - [ ] **Versões e atualização pelo painel**, com pacotes assinados, cópia de segurança e volta automática
-- [ ] **Conversor de temas do WordPress**: envie o zip e receba um tema do Wolf Press, com relatório do que não deu para converter
+- [ ] **Conversor completo de temas do WordPress**: além de cores, fontes e imagens (já prontos), converter também modelos de página e partes
 - [ ] Usuários com papéis, comentários, formulários, cópias de segurança e mais
 
 ## Como é feito

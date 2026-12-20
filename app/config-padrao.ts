@@ -20,6 +20,8 @@ export const CONFIG_PADRAO: Config = {
     icone: null,
     painel: "sistema",
     mascote: "nenhum",
+    fundo: { imagem: null, modo: "cobrir" },
+    tema: null,
   },
   rodape: { credito: { ligado: true, nome: "Agenzia Italia", link: "https://agenziaitalia.com.br", logo: "agenzia" } },
   idiomas: { ativos: ["en", "it", "es"] },

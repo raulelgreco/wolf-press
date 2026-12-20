@@ -4,7 +4,7 @@
  * CONFIG_PADRAO é o ponto de partida neutro de um cliente novo e cobre qualquer campo que falte no banco.
  */
 import { z } from "zod";
-import { FONTES } from "../app/fontes";
+import { familiaCss, FONTES, fontFaces, RE_GOOGLE, type FonteInstalada } from "../app/fontes";
 import { CONFIG_PADRAO } from "../app/config-padrao";
 
 export { FONTES };
@@ -29,10 +29,11 @@ export const Aparencia = z.object({
     lima: cor,
     limaClara: cor,
   }),
+  // Chave das empacotadas ou "g:<id>" de uma fonte do Google instalada (o salvamento confere se existe).
   fontes: z.object({
-    titulos: z.enum(chaves(FONTES.titulos)),
-    texto: z.enum(chaves(FONTES.texto)),
-    marca: z.enum(chaves(FONTES.marca)),
+    titulos: z.union([z.enum(chaves(FONTES.titulos)), z.string().regex(RE_GOOGLE)]),
+    texto: z.union([z.enum(chaves(FONTES.texto)), z.string().regex(RE_GOOGLE)]),
+    marca: z.union([z.enum(chaves(FONTES.marca)), z.string().regex(RE_GOOGLE)]),
   }),
   logo: z.object({ simbolo: z.string().trim().max(3), imagem: midia.nullable() }),
   emblema: z.union([z.literal("lobo"), z.literal("nenhum"), midia]),
@@ -40,6 +41,10 @@ export const Aparencia = z.object({
   mascote: z.union([z.literal("lobo"), z.literal("nenhum"), midia]),
   // Marca do painel, login e barra de administração: a do sistema (Wolf Press) ou a do próprio site.
   painel: z.enum(["sistema", "site"]),
+  // Imagem de fundo do site (do tema): atrás do conteúdo, sobre a cor papel.
+  fundo: z.object({ imagem: midia.nullable(), modo: z.enum(["cobrir", "repetir"]) }),
+  // Tema de onde vieram cores, fontes e fundo (Aparência → Temas); null = visual feito à mão.
+  tema: z.uuid().nullable(),
 });
 export const Rodape = z.object({
   credito: z.object({
@@ -123,7 +128,7 @@ const rgb = (hex: string) => {
   return `${(n >> 16) & 255} ${(n >> 8) & 255} ${n & 255}`;
 };
 /** Variáveis de cor e fonte que o Worker põe no <head>; as cores já passaram pela validação #rrggbb. */
-export function estiloDaAparencia(a: Config["aparencia"]): string {
+export function estiloDaAparencia(a: Config["aparencia"], instaladas: readonly FonteInstalada[] = []): string {
   const c = a.cores;
   const vars: [string, string][] = [
     ["--color-papel", c.papel],
@@ -135,11 +140,18 @@ export function estiloDaAparencia(a: Config["aparencia"]): string {
     ["--color-lima", c.lima],
     ["--color-lima-clara", c.limaClara],
     ["--color-linha", `rgb(${rgb(c.terra)} / 0.16)`],
-    ["--font-display", FONTES.titulos[a.fontes.titulos]],
-    ["--font-texto", FONTES.texto[a.fontes.texto]],
-    ["--font-marca", FONTES.marca[a.fontes.marca]],
+    ["--font-display", familiaCss(a.fontes.titulos, instaladas)],
+    ["--font-texto", familiaCss(a.fontes.texto, instaladas)],
+    ["--font-marca", familiaCss(a.fontes.marca, instaladas)],
   ];
-  return `:root{${vars.map(([k, v]) => `${k}:${v}`).join(";")}}`;
+  const raiz = `${fontFaces(instaladas)}:root{${vars.map(([k, v]) => `${k}:${v}`).join(";")}}`;
+  const f = a.fundo;
+  if (!f.imagem) return raiz;
+  // O id já passou pela validação de uuid; "fixed" só na tela grande (no celular ele trava a rolagem).
+  const img = `background-image:url(/api/media/${f.imagem})`;
+  return f.modo === "cobrir"
+    ? `${raiz}body{${img};background-size:cover;background-position:center}@media (min-width:1024px){body{background-attachment:fixed}}`
+    : `${raiz}body{${img};background-repeat:repeat}`;
 }
 
 /** Idiomas ligados além do português (que é sempre ligado e fica na raiz). */

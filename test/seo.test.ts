@@ -23,6 +23,26 @@ async function publicar(cookie: string, slug: string, seo: Record<string, unknow
   expect(r.status).toBe(201);
 }
 
+describe("prévia de tema no site", () => {
+  const NOTURNO = "00000000-0000-4000-8000-000000000303";
+  it("só quem está no painel vê o tema e a faixa; os demais veem o site normal", async () => {
+    const anon = await (await SELF.fetch(`${ORIGIN}/?previa-tema=${NOTURNO}`)).text();
+    expect(anon).not.toContain("#14161a");
+    expect(anon).not.toContain("data-previa-tema");
+    const cookie = await login();
+    const html = await (await SELF.fetch(`${ORIGIN}/?previa-tema=${NOTURNO}`, { headers: { cookie } })).text();
+    expect(html).toContain("--color-papel:#14161a");
+    expect(html).toContain("data-previa-tema");
+    expect(html).toContain("Noturno");
+    expect(html).toContain('href="/admin#/aparencia/temas"');
+    expect(html).not.toMatch(/data-previa-tema[^>]*<script/);
+    const outro = await (await SELF.fetch(`${ORIGIN}/?previa-tema=00000000-0000-4000-8000-000000009999`, { headers: { cookie } })).text();
+    expect(outro).not.toContain("data-previa-tema");
+    const ruim = await (await SELF.fetch(`${ORIGIN}/?previa-tema=%22%3E%3Cscript%3E`, { headers: { cookie } })).text();
+    expect(ruim).not.toContain("data-previa-tema");
+  });
+});
+
 describe("SEO", () => {
   it("aparência: a página leva o <style> com as cores e fontes da configuração", async () => {
     const html = await (await SELF.fetch(`${ORIGIN}/`)).text();

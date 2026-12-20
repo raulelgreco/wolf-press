@@ -2,7 +2,7 @@ import { env, SELF } from "cloudflare:test";
 import { nomesTema } from "../app/temas";
 import type { Categoria } from "../worker/config";
 import { describe, expect, it } from "vitest";
-import { CONFIG_PADRAO } from "../worker/config";
+import { CONFIG_PADRAO, estiloDaAparencia } from "../worker/config";
 
 const ORIGIN = "https://site.test";
 const api = (path: string, init: RequestInit = {}) =>
@@ -67,6 +67,32 @@ describe("configuração", () => {
     expect((await api("/admin/config/aparencia", { method: "PUT", headers: { cookie }, body: JSON.stringify({ ...cfg.aparencia, mascote: id }) })).status).toBe(200);
     expect(await uso()).toBe(1);
     await api("/admin/config/aparencia", { method: "PUT", headers: { cookie }, body: JSON.stringify(cfg.aparencia) });
+  });
+});
+
+describe("fundo do site", () => {
+  const ID = "11111111-2222-4333-8444-555555555555";
+  const a = (fundo: Cfg["aparencia"]["fundo"]) => estiloDaAparencia({ ...CONFIG_PADRAO.aparencia, fundo });
+  it("sem imagem não pinta fundo", () => {
+    expect(a({ imagem: null, modo: "cobrir" })).not.toContain("background-image");
+  });
+  it("cobrir: imagem fixa só na tela grande; repetir: textura", () => {
+    const c = a({ imagem: ID, modo: "cobrir" });
+    expect(c).toContain(`body{background-image:url(/api/media/${ID});background-size:cover;background-position:center`);
+    expect(c).toMatch(/@media \(min-width:1024px\)\{body\{background-attachment:fixed\}\}/);
+    const r = a({ imagem: ID, modo: "repetir" });
+    expect(r).toContain("background-repeat:repeat");
+    expect(r).not.toContain("cover");
+  });
+  it("o painel recusa imagem que não é da Mídia", async () => {
+    const cookie = await login();
+    const cfg = (await (await api("/admin/config", { headers: { cookie } })).json()) as Cfg;
+    expect(cfg.aparencia.fundo).toEqual({ imagem: null, modo: "cobrir" });
+    const put = (fundo: unknown) => api("/admin/config/aparencia", { method: "PUT", headers: { cookie }, body: JSON.stringify({ ...cfg.aparencia, fundo }) });
+    expect((await put({ imagem: "x);}body{color:red", modo: "cobrir" })).status).toBe(400);
+    expect((await put({ imagem: ID, modo: "esticar" })).status).toBe(400);
+    expect((await put({ imagem: ID, modo: "repetir" })).status).toBe(200);
+    expect((await put({ imagem: null, modo: "cobrir" })).status).toBe(200);
   });
 });
 

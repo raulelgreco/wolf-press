@@ -2,7 +2,8 @@ import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { api, mediaUrl, type Config } from "../../api";
 import logoAgenzia from "../../assets/agenzia-italia.svg?url";
 import { Campo, CampoImagem, msgErro, useAviso } from "../../components/admin-ui";
-import { FONTES } from "../../fontes";
+import { familiaCss, FONTES, fontFaces, type FonteInstalada } from "../../fontes";
+import { BuscarFonteGoogle } from "./fontes-google";
 import { paresFracos } from "../contraste";
 import { useT } from "../idioma";
 import type { Textos } from "../textos";
@@ -10,7 +11,7 @@ import { Cabeca } from "../ui";
 
 type Aparencia = Config["aparencia"];
 type Cor = keyof Aparencia["cores"];
-const CORES: Cor[] = ["papel", "creme", "terra", "terraEscura", "mar", "marEscuro", "lima", "limaClara"];
+export const CORES: Cor[] = ["papel", "creme", "terra", "terraEscura", "mar", "marEscuro", "lima", "limaClara"];
 const VAR: Record<Cor, string> = {
   papel: "--color-papel",
   creme: "--color-creme",
@@ -21,7 +22,7 @@ const VAR: Record<Cor, string> = {
   lima: "--color-lima",
   limaClara: "--color-lima-clara",
 };
-const nomeCor = (t: Textos, c: Cor) =>
+export const nomeCor = (t: Textos, c: Cor) =>
   ({ papel: t.corPapel, creme: t.corCreme, terra: t.corTerra, terraEscura: t.corTerraEscura, mar: t.corMar, marEscuro: t.corMarEscuro, lima: t.corLima, limaClara: t.corLimaClara })[c];
 const HEX = /^#[0-9a-f]{6}$/i;
 
@@ -32,14 +33,14 @@ export function Aparencia() {
   const [original, setOriginal] = useState<Aparencia | null>(null);
   const [a, setA] = useState<Aparencia | null>(null);
   const [salvando, setSalvando] = useState(false);
-  useEffect(
-    () =>
-      void api<Config>("/admin/config").then((c) => {
-        setOriginal(c.aparencia);
-        setA(c.aparencia);
-      }),
-    [],
-  );
+  const [instaladas, setInstaladas] = useState<FonteInstalada[]>([]);
+  useEffect(() => {
+    void api<Config>("/admin/config").then((c) => {
+      setOriginal(c.aparencia);
+      setA(c.aparencia);
+    });
+    void api<FonteInstalada[]>("/admin/fontes").then(setInstaladas);
+  }, []);
   if (!a || !original) return null;
 
   const validas = CORES.every((c) => HEX.test(a.cores[c]));
@@ -49,8 +50,8 @@ export function Aparencia() {
   // A amostra usa as mesmas variáveis do site, só dentro dela.
   const estilo = Object.fromEntries([
     ...CORES.filter((c) => HEX.test(a.cores[c])).map((c) => [VAR[c], a.cores[c]]),
-    ["--font-display", FONTES.titulos[a.fontes.titulos]],
-    ["--font-texto", FONTES.texto[a.fontes.texto]],
+    ["--font-display", familiaCss(a.fontes.titulos, instaladas)],
+    ["--font-texto", familiaCss(a.fontes.texto, instaladas)],
   ]) as CSSProperties;
 
   async function salvar() {
@@ -69,6 +70,7 @@ export function Aparencia() {
   return (
     <div className="grid max-w-6xl gap-6">
       <Cabeca titulo={t.personalizar} />
+      <style>{fontFaces(instaladas)}</style>
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
         <div className="grid gap-6">
           <Secao titulo={t.cores}>
@@ -126,11 +128,32 @@ export function Aparencia() {
               </fieldset>
             </div>
           </Secao>
+          <Secao titulo={t.fundo}>
+            <div className="grid gap-4">
+              <p className="-mt-2 text-xs text-terra/75">{t.fundoDica}</p>
+              <CampoImagem label={t.fundoImagem} value={a.fundo.imagem} onChange={(v) => setA({ ...a, fundo: { ...a.fundo, imagem: v } })} />
+              {a.fundo.imagem && (
+                <div className="flex flex-wrap gap-x-5 gap-y-2 text-sm">
+                  {(
+                    [
+                      ["cobrir", t.fundoCobrir],
+                      ["repetir", t.fundoRepetir],
+                    ] as const
+                  ).map(([op, nome]) => (
+                    <label key={op} className="flex items-center gap-2">
+                      <input type="radio" name="fundo-modo" className="size-4 accent-[var(--color-mar)]" checked={a.fundo.modo === op} onChange={() => setA({ ...a, fundo: { ...a.fundo, modo: op } })} />
+                      {nome}
+                    </label>
+                  ))}
+                </div>
+              )}
+            </div>
+          </Secao>
           <Secao titulo={t.fontes}>
             <div className="grid gap-4 sm:grid-cols-3">
-              <SeletorFonte rotulo={t.fonteTitulos} grupo="titulos" valor={a.fontes.titulos} onChange={(v) => setFonte("titulos", v)} />
-              <SeletorFonte rotulo={t.fonteTexto} grupo="texto" valor={a.fontes.texto} onChange={(v) => setFonte("texto", v)} />
-              <SeletorFonte rotulo={t.fonteMarca} grupo="marca" valor={a.fontes.marca} onChange={(v) => setFonte("marca", v)} />
+              <SeletorFonte rotulo={t.fonteTitulos} grupo="titulos" valor={a.fontes.titulos} onChange={(v) => setFonte("titulos", v)} instaladas={instaladas} onInstalada={(f) => setInstaladas((l) => [...l.filter((x) => x.id !== f.id), f])} />
+              <SeletorFonte rotulo={t.fonteTexto} grupo="texto" valor={a.fontes.texto} onChange={(v) => setFonte("texto", v)} instaladas={instaladas} onInstalada={(f) => setInstaladas((l) => [...l.filter((x) => x.id !== f.id), f])} />
+              <SeletorFonte rotulo={t.fonteMarca} grupo="marca" valor={a.fontes.marca} onChange={(v) => setFonte("marca", v)} instaladas={instaladas} onInstalada={(f) => setInstaladas((l) => [...l.filter((x) => x.id !== f.id), f])} />
             </div>
           </Secao>
         </div>
@@ -202,29 +225,57 @@ function Escolha({ rotulo, dica, valor, onChange }: { rotulo: string; dica: stri
   );
 }
 
-function SeletorFonte<G extends keyof typeof FONTES>({
+function SeletorFonte({
   rotulo,
   grupo,
   valor,
   onChange,
+  instaladas,
+  onInstalada,
 }: {
   rotulo: string;
-  grupo: G;
-  valor: keyof (typeof FONTES)[G];
-  onChange: (v: keyof (typeof FONTES)[G]) => void;
+  grupo: keyof typeof FONTES;
+  valor: string;
+  onChange: (v: string) => void;
+  instaladas: FonteInstalada[];
+  onInstalada: (f: FonteInstalada) => void;
 }) {
   const { t } = useT();
+  const [buscando, setBuscando] = useState(false);
   const opcoes = FONTES[grupo] as Record<string, string>;
   const nome = (k: string) => (k === "sistema" ? t.fonteSistema : k === "georgia" ? "Georgia" : k[0]!.toUpperCase() + k.slice(1));
   return (
     <Campo label={rotulo}>
-      <select className="campo" style={{ fontFamily: opcoes[valor as string] }} value={valor as string} onChange={(e) => onChange(e.target.value as keyof (typeof FONTES)[G])}>
-        {Object.keys(opcoes).map((k) => (
-          <option key={k} value={k} style={{ fontFamily: opcoes[k] }}>
-            {nome(k)}
-          </option>
-        ))}
-      </select>
+      <span className="grid gap-2">
+        <select className="campo" style={{ fontFamily: familiaCss(valor, instaladas) }} value={valor} onChange={(e) => onChange(e.target.value)}>
+          {Object.keys(opcoes).map((k) => (
+            <option key={k} value={k} style={{ fontFamily: opcoes[k] }}>
+              {nome(k)}
+            </option>
+          ))}
+          {instaladas.length > 0 && (
+            <optgroup label={t.fontesDoGoogle}>
+              {instaladas.map((f) => (
+                <option key={f.id} value={`g:${f.id}`} style={{ fontFamily: familiaCss(`g:${f.id}`, instaladas) }}>
+                  {f.familia}
+                </option>
+              ))}
+            </optgroup>
+          )}
+        </select>
+        <button type="button" className="w-fit text-sm font-medium text-mar-escuro underline" onClick={() => setBuscando(true)}>
+          {t.buscarGoogle}
+        </button>
+      </span>
+      {buscando && (
+        <BuscarFonteGoogle
+          onFechar={() => setBuscando(false)}
+          onInstalada={(f) => {
+            onInstalada(f);
+            onChange(`g:${f.id}`);
+          }}
+        />
+      )}
     </Campo>
   );
 }

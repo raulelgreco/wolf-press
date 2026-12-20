@@ -12,27 +12,26 @@ import { aplicar, invalidar, pendentes, rodarPendentes, traduzirTudo, type Kind 
 import { resumirETraduzir, resumosPendentes } from "./resumo";
 import { enviarSmtp, montarMensagem } from "./email";
 import { paginaComSeo, robots, sitemap } from "./seo";
-import { ESQUEMAS, lerConfig, type ChaveConfig, type Config, dadosSmtp } from "./config";
+import { Aparencia, ESQUEMAS, lerConfig, type ChaveConfig, type Config, dadosSmtp } from "./config";
 import { isbot } from "isbot";
 import { aparelhoDe, caminhoValido, curtidasPublicas, diaBrasil, origemDe } from "./estatisticas";
 import { ContactInput, NOME_ASSUNTO, ItemInput, KINDS, LoginInput, PageInput, PaginaInput, PostInput, type Kind, type PageKey, AuthorInput } from "./schemas";
 import { PAGINA_DO_KIND, tipoDe } from "../app/tipos";
+import { amostraDaFonte, catalogo, ErroFonte, fontesInstaladas, instalarFonte } from "./fontes";
+import { abrirZip, ErroTema, fontesParaTema, lerZipTema, MAX_ZIP, resolverFontes, zipDoTema, type TemaJson } from "./temas";
+import { temaDoWordPress, type Relatorio } from "./wordpress";
+import { sessaoValida, SESSION, sha256 } from "./sessao";
 
 type AppEnv = { Bindings: Env };
 type Ctx = Context<AppEnv>;
 
-const SESSION = "__Host-rs_session";
 const DAY = 86_400_000;
 const now = () => new Date().toISOString();
 const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
 const ip = (c: Ctx) => c.req.header("cf-connecting-ip") ?? "local";
-const fail = (c: Ctx, status: 400 | 401 | 403 | 404 | 409 | 413 | 415 | 429, erro: string, campos?: unknown) =>
+const fail = (c: Ctx, status: 400 | 401 | 403 | 404 | 409 | 413 | 415 | 429 | 502, erro: string, campos?: unknown) =>
   c.json({ erro, ...(campos ? { campos } : {}) }, status);
 
-async function sha256(value: string) {
-  const d = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value)));
-  return [...d].map((x) => x.toString(16).padStart(2, "0")).join("");
-}
 const newToken = () => b64url(crypto.getRandomValues(new Uint8Array(32)));
 
 /** Corpo JSON validado; inválido → 400 com o primeiro erro de cada campo. */
@@ -119,7 +118,7 @@ app.use(async (c, next) => {
 
 // Corpo grande demais só serve para gastar o servidor: 1 MB para dados, 5 MB para imagem (conferido no envio).
 app.use(async (c, next) => {
-  if (["GET", "HEAD", "OPTIONS"].includes(c.req.method) || c.req.path === "/api/admin/media") return next();
+  if (["GET", "HEAD", "OPTIONS"].includes(c.req.method) || c.req.path === "/api/admin/media" || c.req.path === "/api/admin/temas") return next();
   const tam = c.req.header("content-length");
   // Envio "em pedaços" (sem tamanho declarado) não passa: navegadores sempre declaram.
   if (c.req.raw.body && tam === undefined) return fail(c, 413, "Envio sem tamanho declarado");
@@ -253,6 +252,17 @@ app.get("/items/:kind", async (c) => {
   return c.json((await aplicar(c.env.DB, "item", c.req.query("lang"), results, (r) => r.id)).map(item));
 });
 
+// Arquivos das fontes do Google instaladas pelo painel (cópia no R2; o nome é conferido antes de buscar).
+app.get("/fontes/:id/:arquivo", async (c) => {
+  const { id, arquivo } = c.req.param();
+  if (!/^[a-z0-9-]{1,80}$/.test(id) || !/^[a-z0-9-]{1,40}\.woff2$/.test(arquivo)) return fail(c, 404, "Fonte não encontrada");
+  const obj = await c.env.MEDIA.get(`fontes/${id}/${arquivo}`);
+  if (!obj) return fail(c, 404, "Fonte não encontrada");
+  return new Response(obj.body, {
+    headers: { "content-type": "font/woff2", "cache-control": "public, max-age=31536000, immutable", "x-content-type-options": "nosniff" },
+  });
+});
+
 app.get("/media/:id", async (c) => {
   const id = c.req.param("id");
   if (!/^[0-9a-f-]{36}$/.test(id)) return fail(c, 404, "Imagem não encontrada");
@@ -367,14 +377,7 @@ app.post("/auth/login", async (c) => {
   return c.json({ ok: true });
 });
 
-async function hasSession(c: Ctx) {
-  const token = getCookie(c, SESSION);
-  if (!token || !/^[A-Za-z0-9_-]{43}$/.test(token)) return false;
-  const r = await c.env.DB.prepare("SELECT 1 AS ok FROM sessions WHERE token_hash = ? AND expires_at > ?")
-    .bind(await sha256(token), now())
-    .first();
-  return !!r;
-}
+const hasSession = (c: Ctx) => sessaoValida(c.env.DB, getCookie(c, SESSION));
 
 app.get("/auth/me", async (c) => c.json((await hasSession(c)) ? { admin: true, email: c.env.ADMIN_EMAIL } : { admin: false }));
 
@@ -807,6 +810,47 @@ app.delete("/admin/paginas/:id/itens/:item", async (c) => {
 });
 
 app.get("/admin/config", async (c) => c.json(await lerConfig(c.env.DB)));
+
+// ---------- fontes do Google (cópia no próprio site) ----------
+app.get("/admin/fontes/catalogo", async (c) => {
+  try {
+    return c.json(await catalogo());
+  } catch {
+    return fail(c, 502, "O catálogo de fontes não respondeu. Tente de novo em alguns minutos.");
+  }
+});
+app.get("/admin/fontes/previa/:id", async (c) => {
+  const id = c.req.param("id");
+  if (!/^[a-z0-9-]{1,80}$/.test(id)) return fail(c, 404, "Fonte não encontrada");
+  try {
+    const b = await amostraDaFonte(id);
+    if (!b) return fail(c, 404, "Fonte não encontrada");
+    return new Response(b, { headers: { "content-type": "font/woff2", "cache-control": "private, max-age=86400" } });
+  } catch {
+    return fail(c, 502, "O catálogo de fontes não respondeu");
+  }
+});
+app.get("/admin/fontes", async (c) => c.json(await fontesInstaladas(c.env.DB)));
+app.post("/admin/fontes", async (c) => {
+  const d = await body(c, z.object({ id: z.string().regex(/^[a-z0-9-]{1,80}$/) }));
+  if (d instanceof Response) return d;
+  try {
+    return c.json(await instalarFonte(c.env, d.id), 201);
+  } catch (e) {
+    if (e instanceof ErroFonte) return fail(c, e.status, e.message);
+    throw e;
+  }
+});
+app.delete("/admin/fontes/:id", async (c) => {
+  const id = c.req.param("id");
+  const { aparencia } = await lerConfig(c.env.DB);
+  if (Object.values(aparencia.fontes).includes(`g:${id}`)) return fail(c, 409, "Esta fonte está em uso na aparência. Troque a fonte antes de excluir.");
+  const r = await c.env.DB.prepare("SELECT arquivos FROM fontes WHERE id = ?").bind(id).first<{ arquivos: string }>();
+  if (!r) return fail(c, 404, "Fonte não encontrada");
+  await c.env.DB.prepare("DELETE FROM fontes WHERE id = ?").bind(id).run();
+  await Promise.all((JSON.parse(r.arquivos) as { arquivo: string }[]).map((a) => c.env.MEDIA.delete(`fontes/${id}/${a.arquivo}`)));
+  return c.json({ ok: true });
+});
 // Valores das variáveis do servidor, para o painel mostrar como exemplo (a senha nunca sai: só se existe).
 app.get("/admin/email-servidor", (c) =>
   c.json({ smtpHost: c.env.SMTP_HOST ?? "", smtpUser: c.env.SMTP_USER ?? "", avisoPara: c.env.ADMIN_EMAIL, temSenha: !!c.env.SMTP_PASS }),
@@ -816,6 +860,17 @@ app.put("/admin/config/:chave", async (c) => {
   if (!Object.hasOwn(ESQUEMAS, chave)) return fail(c, 404, "Configuração não encontrada");
   const d = await body(c, ESQUEMAS[chave as ChaveConfig]);
   if (d instanceof Response) return d;
+  if (chave === "aparencia") {
+    // Fonte do Google só vale depois de instalada (os arquivos precisam estar no site).
+    const ids = Object.values((d as Config["aparencia"]).fontes).filter((v) => v.startsWith("g:")).map((v) => v.slice(2));
+    const inst = new Set((await fontesInstaladas(c.env.DB)).map((f) => f.id));
+    if (ids.some((x) => !inst.has(x))) return fail(c, 400, "Instale a fonte do Google antes de usar");
+    // Só "Ativar" marca tema. Mexeu em cor, fonte ou fundo: o visual passa a ser "feito à mão", sem tema ativo.
+    const ap = d as Config["aparencia"];
+    const antes = (await lerConfig(c.env.DB)).aparencia;
+    const visual = (x: Config["aparencia"]) => JSON.stringify([x.cores, x.fontes, x.fundo]);
+    ap.tema = visual(ap) === visual(antes) ? antes.tema : null;
+  }
   if (chave === "categorias") {
     // Não deixa sumir categoria ou subcategoria que alguma matéria (lixeira inclusive) ainda usa.
     const pares = (d as Config["categorias"]).lista.flatMap((x) => [[x.chave, ""], ...x.subtemas.map((s) => [x.chave, s.chave])]);
@@ -901,6 +956,144 @@ app.post("/admin/media", async (c) => {
   return c.json({ id }, 201);
 });
 
+// ---------- temas de aparência ----------
+type TemaDados = Pick<TemaJson, "cores" | "fontes" | "fundo">;
+type TemaRow = { id: string; nome: string; autor: string; versao: string; descricao: string; dados: string; previa: string | null; fundo: string | null; origem: string; criado: string };
+
+async function gravarConfig(db: D1Database, chave: string, dado: unknown) {
+  await db
+    .prepare("INSERT INTO config (key, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at")
+    .bind(chave, JSON.stringify(dado), now())
+    .run();
+}
+
+/** Imagem de tema vai para a Mídia (aparece na biblioteca e conta como em uso enquanto o tema existir). */
+async function gravarImagem(env: Env, b: Uint8Array, nome: string) {
+  const mime = detectImage(b)!;
+  const id = crypto.randomUUID();
+  await env.MEDIA.put(id, b, { httpMetadata: { contentType: mime } });
+  await env.DB.prepare("INSERT INTO media (id, mime, bytes, created_at, name) VALUES (?, ?, ?, ?, ?)").bind(id, mime, b.byteLength, now(), nome.slice(0, 120)).run();
+  return id;
+}
+
+const temaDaLinha = (r: TemaRow) => ({ ...r, dados: JSON.parse(r.dados) as TemaDados });
+const nomeArquivo = (nome: string) => (nome.normalize("NFD").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "").toLowerCase() || "tema") + ".zip";
+const respostaZip = (b: Uint8Array, nome: string) =>
+  new Response(b as Uint8Array<ArrayBuffer>, { headers: { "content-type": "application/zip", "content-disposition": `attachment; filename="${nomeArquivo(nome)}"`, "x-content-type-options": "nosniff" } });
+const bytesDaMidia = async (env: Env, id: string | null) => (id ? new Uint8Array(await ((await env.MEDIA.get(id))?.arrayBuffer() ?? new ArrayBuffer(0))) : undefined);
+const comDados = (t: TemaJson): TemaDados => ({ cores: t.cores, fontes: t.fontes, ...(t.fundo ? { fundo: t.fundo } : {}) });
+
+app.get("/admin/temas", async (c) => {
+  const { results } = await c.env.DB.prepare("SELECT * FROM temas ORDER BY CASE origem WHEN 'anterior' THEN 1 ELSE 0 END, criado DESC, nome").all<TemaRow>();
+  return c.json({ temas: results.map(temaDaLinha), ativo: (await lerConfig(c.env.DB)).aparencia.tema });
+});
+
+app.post("/admin/temas", async (c) => {
+  if (Number(c.req.header("content-length") ?? 0) > MAX_ZIP) return fail(c, 413, "Tema acima de 5 MB");
+  const bytes = new Uint8Array(await c.req.arrayBuffer());
+  if (bytes.byteLength > MAX_ZIP) return fail(c, 413, "Tema acima de 5 MB");
+  // Wolf Press: zip com tema.json na raiz. WordPress: zip com theme.json (na raiz ou numa pasta) ou o theme.json sozinho.
+  let tema: TemaJson, previaB: Uint8Array | undefined, fundoB: Uint8Array | undefined, relatorio: Relatorio | undefined;
+  let origem: "wolf" | "wordpress" = "wolf";
+  try {
+    const ehZip = bytes[0] === 0x50 && bytes[1] === 0x4b;
+    const nomes: string[] = [];
+    if (ehZip) abrirZip(bytes, () => false, (n) => void nomes.push(n));
+    if (ehZip && nomes.includes("tema.json")) {
+      const r = lerZipTema(bytes);
+      if ("erro" in r) return fail(c, 400, r.erro);
+      ({ tema, previa: previaB, fundo: fundoB } = r);
+    } else {
+      origem = "wordpress";
+      let cat: Awaited<ReturnType<typeof catalogo>> = [];
+      try {
+        cat = await catalogo();
+      } catch {} // sem catálogo, as fontes caem na do sistema e vão para o relatório
+      const quer = (n: string) => /^(?:[^/]+\/)?(theme\.json|style\.css|screenshot\.(png|jpe?g|webp))$/.test(n);
+      const arquivos = ehZip ? abrirZip(bytes, quer) : { "theme.json": bytes };
+      const w = temaDoWordPress(arquivos, nomes, cat);
+      ({ tema, previa: previaB, relatorio } = w);
+      if (w.fundoArquivo) {
+        const f = abrirZip(bytes, (n) => n === w.fundoArquivo)[w.fundoArquivo];
+        if (f && f.length <= MAX_IMAGE_BYTES && detectImage(f)) fundoB = f;
+        else {
+          relatorio.fora.push(w.fundoArquivo);
+          delete tema.fundo;
+        }
+      }
+    }
+  } catch (e) {
+    if (e instanceof ErroTema) return fail(c, 400, e.message);
+    throw e;
+  }
+  const id = crypto.randomUUID();
+  const previa = previaB ? await gravarImagem(c.env, previaB, `Prévia do tema ${tema.nome}`) : null;
+  const fundo = fundoB ? await gravarImagem(c.env, fundoB, `Fundo do tema ${tema.nome}`) : null;
+  await c.env.DB.prepare("INSERT INTO temas (id, nome, autor, versao, descricao, dados, previa, fundo, origem, criado) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+    .bind(id, tema.nome, tema.autor, tema.versao, tema.descricao, JSON.stringify(comDados(tema)), previa, fundo, origem, now())
+    .run();
+  return c.json({ id, ...(relatorio ? { relatorio } : {}) }, 201);
+});
+
+app.post("/admin/temas/:id/ativar", async (c) => {
+  const db = c.env.DB;
+  const row = await db.prepare("SELECT * FROM temas WHERE id = ?").bind(c.req.param("id")).first<TemaRow>();
+  if (!row) return fail(c, 404, "Tema não encontrado");
+  const { dados } = temaDaLinha(row);
+  let fontes: Config["aparencia"]["fontes"];
+  try {
+    fontes = await resolverFontes(c.env, dados.fontes);
+  } catch (e) {
+    if (e instanceof ErroTema) return fail(c, 400, e.message);
+    if (e instanceof ErroFonte) return fail(c, e.status, e.message);
+    throw e;
+  }
+  const atual = (await lerConfig(db)).aparencia;
+  // O visual de agora vira um tema "Visual anterior" (ficam os 3 mais recentes), para poder voltar.
+  const quando = new Date().toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
+  const anterior: TemaDados = { cores: atual.cores, fontes: await fontesParaTema(db, atual.fontes), fundo: { modo: atual.fundo.modo } };
+  await db.batch([
+    db.prepare("INSERT INTO temas (id, nome, autor, versao, descricao, dados, previa, fundo, origem, criado) VALUES (?, ?, '', '', '', ?, NULL, ?, 'anterior', ?)")
+      .bind(crypto.randomUUID(), `Visual anterior (${quando.replace(",", "")})`, JSON.stringify(anterior), atual.fundo.imagem, now()),
+    db.prepare("DELETE FROM temas WHERE origem = 'anterior' AND id != ? AND id NOT IN (SELECT id FROM temas WHERE origem = 'anterior' ORDER BY criado DESC LIMIT 3)").bind(row.id),
+  ]);
+  const nova = Aparencia.parse({ ...atual, cores: dados.cores, fontes, fundo: { imagem: row.fundo, modo: dados.fundo?.modo ?? "cobrir" }, tema: row.id });
+  await gravarConfig(db, "aparencia", nova);
+  return c.json({ ok: true });
+});
+
+app.get("/admin/temas/atual/zip", async (c) => {
+  const a = (await lerConfig(c.env.DB)).aparencia;
+  const tema: TemaJson = { formato: 1, nome: "Meu visual", autor: "", versao: "", descricao: "", cores: a.cores, fontes: await fontesParaTema(c.env.DB, a.fontes), fundo: { modo: a.fundo.modo } };
+  return respostaZip(zipDoTema(tema, undefined, await bytesDaMidia(c.env, a.fundo.imagem)), tema.nome);
+});
+
+app.get("/admin/temas/:id/zip", async (c) => {
+  const row = await c.env.DB.prepare("SELECT * FROM temas WHERE id = ?").bind(c.req.param("id")).first<TemaRow>();
+  if (!row) return fail(c, 404, "Tema não encontrado");
+  const { dados } = temaDaLinha(row);
+  const tema: TemaJson = { formato: 1, nome: row.nome, autor: row.autor, versao: row.versao, descricao: row.descricao, ...dados };
+  return respostaZip(zipDoTema(tema, await bytesDaMidia(c.env, row.previa), await bytesDaMidia(c.env, row.fundo)), row.nome);
+});
+
+app.delete("/admin/temas/:id", async (c) => {
+  const id = c.req.param("id");
+  if ((await lerConfig(c.env.DB)).aparencia.tema === id) return fail(c, 409, "Este é o tema ativo. Ative outro antes de excluir.");
+  const row = await c.env.DB.prepare("SELECT previa, fundo, origem FROM temas WHERE id = ?").bind(id).first<{ previa: string | null; fundo: string | null; origem: string }>();
+  if (!row) return fail(c, 404, "Tema não encontrado");
+  await c.env.DB.prepare("DELETE FROM temas WHERE id = ?").bind(id).run();
+  // Imagens que vieram no zip saem junto, se mais nada usa ("Visual anterior" aponta para a Mídia da pessoa: fica).
+  if (row.origem !== "anterior")
+    for (const m of [row.previa, row.fundo].filter((x): x is string => !!x)) {
+      const u = await c.env.DB.prepare(`SELECT ${USO} AS uso FROM media m WHERE m.id = ?`).bind(m).first<{ uso: number }>();
+      if (u && u.uso === 0) {
+        await c.env.DB.prepare("DELETE FROM media WHERE id = ?").bind(m).run();
+        await c.env.MEDIA.delete(m);
+      }
+    }
+  return c.json({ ok: true });
+});
+
 // ---------- biblioteca de imagens ----------
 // Onde cada imagem é usada: capa, texto ou SEO de matérias e itens, páginas fixas e itens na lixeira.
 const USO = `(SELECT count(*) FROM posts WHERE cover = m.id OR instr(body, m.id) OR instr(seo, m.id))
@@ -909,6 +1102,7 @@ const USO = `(SELECT count(*) FROM posts WHERE cover = m.id OR instr(body, m.id)
   + (SELECT count(*) FROM pages WHERE instr(data, m.id))
   + (SELECT count(*) FROM trash WHERE instr(data, m.id))
   + (SELECT count(*) FROM config WHERE instr(data, m.id))
+  + (SELECT count(*) FROM temas WHERE previa = m.id OR fundo = m.id)
   + (SELECT count(*) FROM authors WHERE photo = m.id)`;
 app.get("/admin/media", async (c) => {
   const { results } = await c.env.DB.prepare(`SELECT m.id, m.mime, m.bytes, m.created_at, m.name, m.alt, ${USO} AS uso FROM media m ORDER BY m.created_at DESC`).all();

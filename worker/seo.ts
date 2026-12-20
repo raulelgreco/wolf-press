@@ -10,6 +10,9 @@ type Lang = (typeof LANGS)[number];
 const LOCALE: Record<Lang, string> = { pt: "pt-BR", en: "en-US", it: "it-IT", es: "es-ES" };
 const OG_LOCALE: Record<Lang, string> = { pt: "pt_BR", en: "en_US", it: "it_IT", es: "es_ES" };
 import { estiloDaAparencia, lerConfig, type Config } from "./config";
+import { fontesDe } from "./fontes";
+import { sessaoValida, tokenDoPedido } from "./sessao";
+import { resolverFontes, type TemaJson } from "./temas";
 import { tipoDe } from "../app/tipos";
 const comLang = (lang: Lang, path: string) => (lang === "pt" ? path : `/${lang}${path === "/" ? "" : path}`);
 
@@ -231,6 +234,42 @@ export const csp = (nonce: string, host: string) =>
     ...(host === "localhost" || host === "127.0.0.1" ? [] : ["upgrade-insecure-requests"]),
   ].join("; ");
 
+const escapar = (t: string) => t.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+/**
+ * "?previa-tema=<id>": quem está logado no painel vê o site com as cores, fontes e fundo do tema, sem ativar.
+ * Fontes do Google que faltam são instaladas; se não der, a prévia usa as fontes atuais.
+ */
+async function previaDoTema(req: Request, env: Env, atual: Config["aparencia"]) {
+  const id = new URL(req.url).searchParams.get("previa-tema");
+  if (!id || !/^[0-9a-f-]{36}$/.test(id) || !(await sessaoValida(env.DB, tokenDoPedido(req)))) return null;
+  const row = await env.DB.prepare("SELECT nome, dados, fundo FROM temas WHERE id = ?").bind(id).first<{ nome: string; dados: string; fundo: string | null }>();
+  if (!row) return null;
+  const d = JSON.parse(row.dados) as Pick<TemaJson, "cores" | "fontes" | "fundo">;
+  let fontes = atual.fontes;
+  try {
+    fontes = await resolverFontes(env, d.fontes);
+  } catch {}
+  return { nome: row.nome, aparencia: { ...atual, cores: d.cores, fontes, fundo: { imagem: row.fundo, modo: d.fundo?.modo ?? "cobrir" } } as Config["aparencia"] };
+}
+
+const FAIXA: Record<Lang, [string, string, string]> = {
+  pt: ["Prévia do tema", "Ativar no painel", "Sair da prévia"],
+  en: ["Theme preview", "Activate in the dashboard", "Leave preview"],
+  it: ["Anteprima del tema", "Attiva nella bacheca", "Esci dall'anteprima"],
+  es: ["Vista previa del tema", "Activar en el escritorio", "Salir de la vista previa"],
+};
+/** Faixa fixa da prévia: HTML puro, sem script. */
+function faixaDaPrevia(nome: string, lang: Lang, resto: string) {
+  const [titulo, ativar, sair] = FAIXA[lang];
+  const caminho = (lang === "pt" ? "" : `/${lang}`) + resto;
+  const link = "color:inherit;text-decoration:underline;text-underline-offset:3px";
+  return (
+    `<div data-previa-tema role="status" style="position:fixed;z-index:2147483647;left:50%;bottom:16px;transform:translateX(-50%);display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;justify-content:center;max-width:calc(100vw - 24px);padding:10px 18px;border-radius:999px;background:#111;color:#fff;font:14px/1.35 system-ui,sans-serif;box-shadow:0 8px 28px rgb(0 0 0 / .3)">` +
+    `<span>${titulo}: <b>${escapar(nome)}</b></span><a href="/admin#/aparencia/temas" style="${link}">${ativar}</a><a href="${escapar(caminho || "/")}" style="${link}">${sair}</a></div>`
+  );
+}
+
 /** Página HTML do site com o <head> preenchido. */
 export async function paginaComSeo(req: Request, env: Env, base: string): Promise<Response> {
   // Sem "já tenho esta versão" (304): a página leva um número de segurança novo a cada visita, então nunca pode
@@ -242,6 +281,9 @@ export async function paginaComSeo(req: Request, env: Env, base: string): Promis
   if (!(res.headers.get("content-type") ?? "").includes("text/html")) return res;
   const [lang, resto] = separar(new URL(req.url).pathname);
   const [s, cfg] = await Promise.all([site(env.DB, lang), lerConfig(env.DB)]);
+  const previa = await previaDoTema(req, env, cfg.aparencia);
+  const aparencia = previa?.aparencia ?? cfg.aparencia;
+  const instaladas = await fontesDe(env.DB, aparencia.fontes);
   const langs: Lang[] = ["pt", ...cfg.idiomas.ativos];
   // Idioma desligado no painel: o endereço não existe.
   const meta: Meta = langs.includes(lang)
@@ -253,8 +295,9 @@ export async function paginaComSeo(req: Request, env: Env, base: string): Promis
   const out = new HTMLRewriter()
     .on("html", { element: (e) => void e.setAttribute("lang", LOCALE[lang]) })
     // Cores e fontes do painel antes do SEO; sem camada CSS, valem por cima das do tema.
-    .on("head", { element: (e) => void e.append(`<style data-aparencia>${estiloDaAparencia(cfg.aparencia)}</style>${head}`, { html: true }) })
+    .on("head", { element: (e) => void e.append(`<style data-aparencia>${estiloDaAparencia(aparencia, instaladas)}</style>${head}`, { html: true }) })
     .on("script", { element: (e) => void e.setAttribute("nonce", nonce) })
+    .on("body", { element: (e) => void (previa && e.append(faixaDaPrevia(previa.nome, lang, resto), { html: true })) })
     .on('link[rel="icon"]', {
       element: (e) => {
         // O painel leva sempre o ícone do sistema (Wolf Press); o site, o escolhido em Aparência.

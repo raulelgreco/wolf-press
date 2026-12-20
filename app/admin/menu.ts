@@ -14,7 +14,7 @@ export const MENU: ItemMenu[] = [
   { id: "midia", icone: "imagem", rotulo: "midia", subs: [{ rotulo: "biblioteca" }, { sub: "enviar", rotulo: "enviarImagem" }] },
   { id: "paginas", icone: "paragrafo", rotulo: "paginas", subs: [{ rotulo: "todasPaginas" }, { sub: "nova", rotulo: "novaPagina" }] },
   { id: "mensagens", icone: "envelope", rotulo: "mensagens", bolha: "naoLidas" },
-  { id: "aparencia", icone: "pincel", rotulo: "aparencia", subs: [{ sub: "personalizar", rotulo: "personalizar" }, { sub: "menus", rotulo: "menus" }, { sub: "rodape", rotulo: "rodape" }] },
+  { id: "aparencia", icone: "pincel", rotulo: "aparencia", subs: [{ sub: "temas", rotulo: "temas" }, { sub: "personalizar", rotulo: "personalizar" }, { sub: "menus", rotulo: "menus" }, { sub: "rodape", rotulo: "rodape" }] },
   { id: "ferramentas", icone: "ferramenta", rotulo: "ferramentas", subs: [{ sub: "lixeira", rotulo: "lixeira" }] },
   { id: "usuarios", icone: "pessoa", rotulo: "usuarios", subs: [{ sub: "perfil", rotulo: "seuPerfil" }, { sub: "autores", rotulo: "autores" }] },
   {
@@ -38,7 +38,7 @@ const SUBS: Record<TelaId, readonly string[]> = {
   paginas: ["", "nova", "editar+id"],
   itens: [],
   mensagens: [""],
-  aparencia: ["personalizar", "menus", "rodape"],
+  aparencia: ["personalizar", "temas", "menus", "rodape"],
   ferramentas: ["lixeira"],
   usuarios: ["perfil", "autores"],
   configuracoes: ["geral", "idiomas", "email", "ia"],
