@@ -1105,13 +1105,26 @@ const USO = `(SELECT count(*) FROM posts WHERE cover = m.id OR instr(body, m.id)
   + (SELECT count(*) FROM temas WHERE previa = m.id OR fundo = m.id)
   + (SELECT count(*) FROM authors WHERE photo = m.id)`;
 app.get("/admin/media", async (c) => {
-  const { results } = await c.env.DB.prepare(`SELECT m.id, m.mime, m.bytes, m.created_at, m.name, m.alt, ${USO} AS uso FROM media m ORDER BY m.created_at DESC`).all();
+  const { results } = await c.env.DB.prepare(`SELECT m.id, m.mime, m.bytes, m.created_at, m.name, m.alt, m.legenda, m.descricao, ${USO} AS uso FROM media m ORDER BY m.created_at DESC`).all();
   return c.json(results);
 });
 app.patch("/admin/media/:id", async (c) => {
-  const d = await body(c, z.object({ alt: z.string().trim().max(300) }));
+  const campos = z
+    .object({
+      name: z.string().trim().max(120),
+      alt: z.string().trim().max(300),
+      legenda: z.string().trim().max(500),
+      descricao: z.string().trim().max(5000),
+    })
+    .partial()
+    .refine((x) => Object.keys(x).length > 0, "Nada para salvar");
+  const d = await body(c, campos);
   if (d instanceof Response) return d;
-  await c.env.DB.prepare("UPDATE media SET alt = ? WHERE id = ?").bind(d.alt, c.req.param("id")).run();
+  // Só colunas da lista acima entram no SQL (as chaves vêm do esquema, nunca do pedido cru).
+  const cols = Object.keys(d) as (keyof typeof d)[];
+  await c.env.DB.prepare(`UPDATE media SET ${cols.map((k) => `${k} = ?`).join(", ")} WHERE id = ?`)
+    .bind(...cols.map((k) => d[k]!), c.req.param("id"))
+    .run();
   return c.json({ ok: true });
 });
 app.delete("/admin/media/:id", async (c) => {

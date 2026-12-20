@@ -1,25 +1,28 @@
 import { useEffect, useState } from "react";
-import { api, mediaUrl } from "../../api";
+import { api } from "../../api";
 import { useT } from "../idioma";
-import { ACEITA_ARQUIVOS, Campo, Confirmar, ehImagem, enviarImagem, IconeArquivo, msgErro, tamanho, useAviso, type Midia } from "../../components/admin-ui";
+import { ACEITA_ARQUIVOS, Campo, DetalhesAnexo, enviarImagem, grupoMidia, Miniatura, msgErro, useAviso, type Midia } from "../../components/admin-ui";
 import { Cabeca } from "../ui";
 
 // ---------- imagens (biblioteca) ----------
 export function Imagens({ enviar = false }: { enviar?: boolean }) {
-  const { t, data } = useT();
+  const { t } = useT();
   const avisar = useAviso();
   const [lista, setLista] = useState<Midia[] | null>(null);
   const [filtro, setFiltro] = useState<"" | "usadas" | "soltas">("");
   const [busca, setBusca] = useState("");
+  const [tipo, setTipo] = useState<"" | "imagem" | "documento" | "audio">("");
+  const [sel, setSel] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
   const carregar = () => api<Midia[]>("/admin/media").then(setLista);
   useEffect(() => void carregar(), []);
   if (!lista) return null;
   const q = busca.trim().toLowerCase();
-  const visiveis = lista.filter((m) => (!filtro || (filtro === "usadas" ? m.uso > 0 : m.uso === 0)) && (!q || m.name.toLowerCase().includes(q) || m.alt.toLowerCase().includes(q)));
+  const visiveis = lista.filter((m) => (!filtro || (filtro === "usadas" ? m.uso > 0 : m.uso === 0)) && (!tipo || grupoMidia(m) === tipo) && (!q || m.name.toLowerCase().includes(q) || m.alt.toLowerCase().includes(q)));
   const soltas = lista.filter((m) => m.uso === 0).length;
+  const escolhida = lista.find((m) => m.id === sel);
   async function subir(files: File[]) {
-    const imagens = files.filter((f) => f.type.startsWith("image/"));
+    const imagens = files;
     if (!imagens.length) return;
     setEnviando(true);
     let ok = 0;
@@ -77,6 +80,14 @@ export function Imagens({ enviar = false }: { enviar?: boolean }) {
         <Campo label={t.buscarImagemDica}>
           <input className="campo w-64" type="search" value={busca} onChange={(e) => setBusca(e.target.value)} />
         </Campo>
+        <Campo label={t.tipo}>
+          <select className="campo" value={tipo} onChange={(e) => setTipo(e.target.value as typeof tipo)}>
+            <option value="">{t.todosTipos}</option>
+            <option value="imagem">{t.soImagens}</option>
+            <option value="documento">{t.soDocumentos}</option>
+            <option value="audio">{t.soAudio}</option>
+          </select>
+        </Campo>
         <Campo label={t.mostrar}>
           <select className="campo" value={filtro} onChange={(e) => setFiltro(e.target.value as typeof filtro)}>
             <option value="">{t.todasN(lista.length)}</option>
@@ -85,70 +96,33 @@ export function Imagens({ enviar = false }: { enviar?: boolean }) {
           </select>
         </Campo>
       </div>
-      {visiveis.length === 0 ? (
-        <p className="text-terra/80">{t.nenhumaImagem}</p>
-      ) : (
-        <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
-          {visiveis.map((m) => (
-            <li key={m.id} className="overflow-hidden rounded-2xl shadow-[inset_0_0_0_1px_var(--color-linha)]">
-              <a href={mediaUrl(m.id)} target="_blank" rel="noreferrer">
-                {ehImagem(m) ? (
-                  <img src={mediaUrl(m.id)} alt={m.alt} loading="lazy" className="aspect-[16/10] w-full bg-creme object-cover" />
-                ) : (
-                  <IconeArquivo nome={m.name} className="aspect-[16/10] w-full text-3xl" />
-                )}
-              </a>
-              <div className="grid gap-2 p-4 text-sm">
-                <p className="truncate font-medium">{m.name || t.semNome}</p>
-                <p className="text-xs text-terra/75">
-                  {tamanho(m.bytes)} · {data(m.created_at, { dateStyle: "short" })} ·{" "}
-                  <span className={m.uso ? "text-mar-escuro" : "text-[#9a6b00]"}>{m.uso ? t.usadaEm(m.uso) : t.semUso}</span>
-                </p>
-                {ehImagem(m) && (
-                <input
-                  className="campo !min-h-9 text-sm"
-                  aria-label={t.descImagem}
-                  placeholder={t.descImagemDica}
-                  defaultValue={m.alt}
-                  maxLength={300}
-                  onBlur={async (e) => {
-                    if (e.target.value.trim() === m.alt) return;
-                    await api(`/admin/media/${m.id}`, { method: "PATCH", json: { alt: e.target.value } });
-                    avisar(t.descSalva);
-                    void carregar();
-                  }}
-                />
-                )}
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    className="btn btn-ghost !min-h-9 text-xs"
-                    onClick={async () => {
-                      await navigator.clipboard.writeText(ehImagem(m) ? `![${m.alt || "Descreva a imagem"}](/api/media/${m.id})` : `[${m.name || "Baixar arquivo"}](/api/media/${m.id})`);
-                      avisar(ehImagem(m) ? t.codigoCopiado : t.linkCopiado);
-                    }}
-                  >
-                    {ehImagem(m) ? t.copiarTexto : t.copiarLink}
-                  </button>
-                  {m.uso === 0 && (
-                    <Confirmar
-                      onConfirm={async () => {
-                        try {
-                          await api(`/admin/media/${m.id}`, { method: "DELETE" });
-                          avisar(t.imagemExcluida);
-                          void carregar();
-                        } catch (err) {
-                          avisar(msgErro(err), { erro: true });
-                        }
-                      }}
-                    />
-                  )}
-                </div>
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
+      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
+        {visiveis.length === 0 ? (
+          <p className="text-terra/80">{t.nenhumaImagem}</p>
+        ) : (
+          <ul className="grid grid-cols-3 gap-3 sm:grid-cols-4 md:grid-cols-5 xl:grid-cols-7">
+            {visiveis.map((m) => (
+              <li key={m.id}>
+                <Miniatura m={m} marcada={m.id === sel} onClick={() => setSel(m.id === sel ? null : m.id)} />
+              </li>
+            ))}
+          </ul>
+        )}
+        <div className="max-lg:order-first lg:sticky lg:top-6">
+          {escolhida ? (
+            <DetalhesAnexo
+              m={escolhida}
+              onMudou={(n) => setLista((l) => l && l.map((x) => (x.id === n.id ? n : x)))}
+              onExcluido={() => {
+                setSel(null);
+                void carregar();
+              }}
+            />
+          ) : (
+            <p className="rounded-2xl bg-creme/50 p-4 text-sm text-terra/75 max-lg:hidden">{t.cliqueParaDetalhes}</p>
+          )}
+        </div>
+      </div>
     </>
   );
 }

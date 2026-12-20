@@ -243,6 +243,21 @@ describe("biblioteca de imagens e painel inicial", () => {
     expect((await api(`/admin/media/${id}`, { method: "DELETE", headers: h })).status).toBe(409);
   });
 
+  it("detalhes do anexo: título, legenda e descrição, como no WordPress", async () => {
+    const cookie = await login();
+    const h = { cookie };
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0, 0, 0]);
+    const up = await SELF.fetch(`${ORIGIN}/api/admin/media`, { method: "POST", body: png, headers: { cookie, origin: ORIGIN, "x-nome": "foto.png" } });
+    const { id } = (await up.json()) as { id: string };
+    // cada campo salva sozinho, sem apagar os outros
+    expect((await api(`/admin/media/${id}`, { method: "PATCH", headers: h, body: JSON.stringify({ alt: "Mar ao fim da tarde" }) })).status).toBe(200);
+    expect((await api(`/admin/media/${id}`, { method: "PATCH", headers: h, body: JSON.stringify({ name: "  Pôr do sol  ", legenda: "Foto de 2026", descricao: "Tirada em Santos." }) })).status).toBe(200);
+    const m = ((await (await api("/admin/media", { headers: h })).json()) as Record<string, unknown>[]).find((x) => x.id === id)!;
+    expect(m).toMatchObject({ name: "Pôr do sol", alt: "Mar ao fim da tarde", legenda: "Foto de 2026", descricao: "Tirada em Santos." });
+    expect((await api(`/admin/media/${id}`, { method: "PATCH", headers: h, body: JSON.stringify({ name: "x".repeat(121) }) })).status).toBe(400);
+    expect((await api(`/admin/media/${id}`, { method: "PATCH", headers: h, body: JSON.stringify({}) })).status).toBe(400);
+  });
+
   it("resumo do painel traz os números", async () => {
     const cookie = await login();
     const r = (await (await api("/admin/resumo", { headers: { cookie } })).json()) as Record<string, unknown>;

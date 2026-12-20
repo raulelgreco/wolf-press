@@ -79,7 +79,7 @@ export async function enviarImagem(file: File) {
   return api<{ id: string }>("/admin/media", { method: "POST", body: file, headers: { "x-nome": encodeURIComponent(file.name.slice(0, 120)) } });
 }
 
-export type Midia = { id: string; mime: string; bytes: number; created_at: string; name: string; alt: string; uso: number };
+export type Midia = { id: string; mime: string; bytes: number; created_at: string; name: string; alt: string; legenda: string; descricao: string; uso: number };
 /** Tipos aceitos no envio de arquivos para baixar (o servidor confere os bytes). */
 export const ACEITA_ARQUIVOS = "image/jpeg,image/png,image/webp,image/avif,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.odt,.ods,.odp,.zip,.mp3,.txt,.csv";
 export const ehImagem = (m: Pick<Midia, "mime">) => m.mime.startsWith("image/");
@@ -93,57 +93,204 @@ export function IconeArquivo({ nome, className = "" }: { nome: string; className
 }
 export const tamanho = (b: number) => (b > 1_000_000 ? `${(b / 1_000_000).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1000))} KB`);
 
-/** Janela para escolher uma imagem (ou, com arquivos, um arquivo para baixar) já enviada (biblioteca). */
+/** Janela para escolher uma imagem (ou, com arquivos, um arquivo para baixar) já enviada, com os detalhes à direita (como no WordPress). */
 export function EscolherImagem({ onEscolher, onFechar, arquivos = false }: { onEscolher: (m: Midia) => void; onFechar: () => void; arquivos?: boolean }) {
   const { t } = useT();
   const ref = useRef<HTMLDialogElement>(null);
   const [lista, setLista] = useState<Midia[] | null>(null);
   const [busca, setBusca] = useState("");
+  const [sel, setSel] = useState<string | null>(null);
   useEffect(() => {
     ref.current?.showModal();
     void api<Midia[]>("/admin/media").then(setLista);
   }, []);
   const q = busca.trim().toLowerCase();
   const visiveis = (lista ?? []).filter((m) => ehImagem(m) !== arquivos && (!q || m.name.toLowerCase().includes(q) || m.alt.toLowerCase().includes(q)));
+  const escolhida = lista?.find((m) => m.id === sel);
+  const usar = (m: Midia) => {
+    onEscolher(m);
+    ref.current?.close();
+  };
   return (
-    <dialog ref={ref} onClose={onFechar} className="m-auto w-[min(64rem,calc(100vw-2rem))] rounded-3xl bg-papel p-0 shadow-2xl backdrop:bg-terra-escura/50">
+    <dialog ref={ref} onClose={onFechar} className="m-auto w-[min(76rem,calc(100vw-2rem))] rounded-3xl bg-papel p-0 shadow-2xl backdrop:bg-terra-escura/50">
       <div className="flex items-center justify-between gap-3 border-b border-linha p-5">
         <h2 className="text-xl font-semibold">{arquivos ? t.bibliotecaArquivos : t.bibliotecaImagens}</h2>
         <button type="button" className="btn btn-ghost !min-h-9 text-sm" onClick={() => ref.current?.close()}>
           {t.fechar}
         </button>
       </div>
-      <div className="p-5">
-        <input className="campo mb-4 w-full max-w-sm" type="search" placeholder={t.buscarImagemDica} aria-label={t.buscarImagem} value={busca} onChange={(e) => setBusca(e.target.value)} />
-        {!lista ? (
-          <p className="text-sm text-terra/80">{t.carregando}</p>
-        ) : visiveis.length === 0 ? (
-          <p className="text-sm text-terra/80">{arquivos ? t.nenhumArquivo : t.nenhumaImagem}</p>
-        ) : (
-          <ul className="grid max-h-[60dvh] grid-cols-2 gap-3 overflow-auto sm:grid-cols-4 lg:grid-cols-5">
-            {visiveis.map((m) => (
-              <li key={m.id}>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onEscolher(m);
-                    ref.current?.close();
-                  }}
-                  className="group block w-full text-left"
-                >
-                  {arquivos ? (
-                    <IconeArquivo nome={m.name} className="aspect-square w-full rounded-xl text-xl ring-mar group-hover:ring-2 group-focus-visible:ring-2" />
-                  ) : (
-                    <img src={mediaUrl(m.id)} alt={m.alt} loading="lazy" className="aspect-square w-full rounded-xl bg-creme object-cover ring-mar group-hover:ring-2 group-focus-visible:ring-2" />
-                  )}
-                  <span className="mt-1 block truncate text-xs text-terra/75">{m.name || m.alt || tamanho(m.bytes)}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
+      <div className="grid gap-5 p-5 md:grid-cols-[minmax(0,1fr)_18rem]">
+        <div>
+          <input className="campo mb-4 w-full max-w-sm" type="search" placeholder={t.buscarImagemDica} aria-label={t.buscarImagem} value={busca} onChange={(e) => setBusca(e.target.value)} />
+          {!lista ? (
+            <p className="text-sm text-terra/80">{t.carregando}</p>
+          ) : visiveis.length === 0 ? (
+            <p className="text-sm text-terra/80">{arquivos ? t.nenhumArquivo : t.nenhumaImagem}</p>
+          ) : (
+            <ul className="grid max-h-[56dvh] grid-cols-3 gap-2.5 overflow-auto p-1 sm:grid-cols-4 lg:grid-cols-6">
+              {visiveis.map((m) => (
+                <li key={m.id}>
+                  <Miniatura m={m} marcada={m.id === sel} onClick={() => setSel(m.id)} onDoubleClick={() => usar(m)} />
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+        <div className="max-h-[60dvh] overflow-auto">
+          {escolhida ? (
+            <DetalhesAnexo
+              m={escolhida}
+              onMudou={(n) => setLista((l) => l && l.map((x) => (x.id === n.id ? n : x)))}
+            />
+          ) : (
+            <p className="rounded-2xl bg-creme/50 p-4 text-sm text-terra/75">{t.cliqueParaDetalhes}</p>
+          )}
+        </div>
+      </div>
+      <div className="flex justify-end border-t border-linha px-5 py-4">
+        <button type="button" className="btn" disabled={!escolhida} onClick={() => escolhida && usar(escolhida)}>
+          {t.usarEsta}
+        </button>
       </div>
     </dialog>
+  );
+}
+
+/** Grupo de tipo para o filtro da biblioteca (como "Todos os tipos" do WordPress). */
+export const grupoMidia = (m: Pick<Midia, "mime">) => (m.mime.startsWith("image/") ? "imagem" : m.mime.startsWith("audio/") ? "audio" : "documento");
+
+/** Miniatura quadrada da grade, marcada quando escolhida (como na biblioteca do WordPress). */
+export function Miniatura({ m, marcada, onClick, onDoubleClick }: { m: Midia; marcada: boolean; onClick: () => void; onDoubleClick?: () => void }) {
+  return (
+    <button
+      type="button"
+      aria-pressed={marcada}
+      title={m.name || m.alt}
+      onClick={onClick}
+      onDoubleClick={onDoubleClick}
+      className={`relative block aspect-square w-full overflow-hidden rounded-lg bg-creme outline-none transition-shadow focus-visible:ring-4 focus-visible:ring-mar/60 ${marcada ? "ring-4 ring-mar-escuro" : "ring-1 ring-linha hover:ring-2 hover:ring-mar"}`}
+    >
+      {ehImagem(m) ? (
+        <img src={mediaUrl(m.id)} alt={m.alt} loading="lazy" className="size-full object-cover text-[0px]" />
+      ) : (
+        <span className="grid size-full place-items-center gap-1 p-2">
+          <IconeArquivo nome={m.name} className="size-14 rounded-lg text-lg" />
+          <span className="line-clamp-2 break-all text-center text-[0.7rem] text-terra-escura">{m.name}</span>
+        </span>
+      )}
+      {marcada && (
+        <span aria-hidden="true" className="absolute right-1.5 top-1.5 grid size-6 place-items-center rounded-full bg-mar-escuro text-xs font-bold text-papel shadow">
+          ✓
+        </span>
+      )}
+    </button>
+  );
+}
+
+/** Painel "Detalhes do anexo" (coluna da direita, como no WordPress): dados, campos que salvam sozinhos e ações. */
+export function DetalhesAnexo({ m, onMudou, onExcluido }: { m: Midia; onMudou: (m: Midia) => void; onExcluido?: () => void }) {
+  const { t, data } = useT();
+  const avisar = useAviso();
+  const [dim, setDim] = useState("");
+  useEffect(() => setDim(""), [m.id]);
+  const url = `${location.origin}/api/media/${m.id}`;
+  async function salvar(campo: "name" | "alt" | "legenda" | "descricao", valor: string) {
+    const v = valor.trim();
+    if (v === m[campo]) return;
+    try {
+      await api(`/admin/media/${m.id}`, { method: "PATCH", json: { [campo]: v } });
+      onMudou({ ...m, [campo]: v });
+      avisar(t.campoSalvo);
+    } catch (e) {
+      avisar(msgErro(e), { erro: true });
+    }
+  }
+  const campo = (rotulo: string, k: "name" | "alt" | "legenda" | "descricao", max: number, linhas = 0, dica?: string) => (
+    <label className="grid gap-1 text-xs font-semibold text-terra-escura">
+      {rotulo}
+      {linhas ? (
+        <textarea key={m.id + k} className="campo !min-h-0 text-sm font-normal" rows={linhas} maxLength={max} defaultValue={m[k]} onBlur={(e) => void salvar(k, e.target.value)} />
+      ) : (
+        <input key={m.id + k} className="campo !min-h-9 text-sm font-normal" maxLength={max} defaultValue={m[k]} onBlur={(e) => void salvar(k, e.target.value)} />
+      )}
+      {dica && <span className="font-normal text-terra/70">{dica}</span>}
+    </label>
+  );
+  const info: [string, string][] = [
+    [t.enviadoEm, data(m.created_at, { dateStyle: "long" })],
+    [t.tipoArquivo, m.mime],
+    [t.tamanhoArquivo, tamanho(m.bytes)],
+    ...(dim ? ([[t.dimensoes, dim]] as [string, string][]) : []),
+    [t.ondeUsada, m.uso ? t.usadaEm(m.uso) : t.semUso],
+  ];
+  return (
+    <aside aria-label={t.detalhesAnexo} className="grid content-start gap-4 rounded-2xl bg-creme/50 p-4 text-sm shadow-[inset_0_0_0_1px_var(--color-linha)]">
+      <h2 className="text-[0.7rem] font-bold uppercase tracking-[0.14em] text-terra/80">{t.detalhesAnexo}</h2>
+      <div className="flex gap-3">
+        {ehImagem(m) ? (
+          <img src={mediaUrl(m.id)} alt="" className="size-24 shrink-0 rounded-lg bg-papel object-contain ring-1 ring-linha" onLoad={(e) => setDim(`${e.currentTarget.naturalWidth} × ${e.currentTarget.naturalHeight} px`)} />
+        ) : (
+          <IconeArquivo nome={m.name} className="size-24 shrink-0 rounded-lg text-xl" />
+        )}
+        <dl className="grid min-w-0 content-start gap-0.5 text-xs">
+          <dt className="sr-only">{t.tituloAnexo}</dt>
+          <dd className="break-all font-semibold text-terra-escura">{m.name || t.semNome}</dd>
+          {info.map(([k, v]) => (
+            <div key={k} className="flex flex-wrap gap-x-1">
+              <dt className="text-terra/70">{k}:</dt>
+              <dd className={k === t.ondeUsada && !m.uso ? "text-[#9a6b00]" : "text-terra-escura"}>{v}</dd>
+            </div>
+          ))}
+        </dl>
+      </div>
+      <div className="grid gap-3 border-t border-linha pt-4">
+        {ehImagem(m) && campo(t.textoAlternativo, "alt", 300, 2, t.textoAlternativoDica)}
+        {campo(t.tituloAnexo, "name", 120)}
+        {campo(t.legenda, "legenda", 500, 2)}
+        {campo(t.descricaoAnexo, "descricao", 5000, 3)}
+        <label className="grid gap-1 text-xs font-semibold text-terra-escura">
+          {t.urlArquivo}
+          <input className="campo !min-h-9 text-xs font-normal" readOnly value={url} onFocus={(e) => e.currentTarget.select()} />
+        </label>
+        <span className="flex flex-wrap gap-2">
+          <button type="button" className="btn btn-ghost !min-h-9 text-xs" onClick={async () => { await navigator.clipboard.writeText(url); avisar(t.urlCopiada); }}>
+            {t.copiarUrl}
+          </button>
+          <button
+            type="button"
+            className="btn btn-ghost !min-h-9 text-xs"
+            onClick={async () => {
+              await navigator.clipboard.writeText(ehImagem(m) ? `![${m.alt || "Descreva a imagem"}](/api/media/${m.id})` : `[${m.name || "Baixar arquivo"}](/api/media/${m.id})`);
+              avisar(ehImagem(m) ? t.codigoCopiado : t.linkCopiado);
+            }}
+          >
+            {t.copiarMarkdown}
+          </button>
+        </span>
+      </div>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-linha pt-4 text-xs">
+        <a className="font-semibold text-mar-escuro underline" href={mediaUrl(m.id)} target="_blank" rel="noreferrer">{t.abrirArquivo}</a>
+        <a className="font-semibold text-mar-escuro underline" href={mediaUrl(m.id)} download={m.name || true}>{t.baixarArquivo}</a>
+        {onExcluido &&
+          (m.uso === 0 ? (
+            <Confirmar
+              onConfirm={async () => {
+                try {
+                  await api(`/admin/media/${m.id}`, { method: "DELETE" });
+                  avisar(t.imagemExcluida);
+                  onExcluido();
+                } catch (e) {
+                  avisar(msgErro(e), { erro: true });
+                }
+              }}
+            >
+              {t.excluirPermanente}
+            </Confirmar>
+          ) : (
+            <span className="text-terra/70">{t.naoExcluiEmUso}</span>
+          ))}
+      </div>
+    </aside>
   );
 }
 
