@@ -8,6 +8,7 @@ import { Logo, Mascote } from "../components/marca";
 import { Redes } from "../components/redes";
 import { ImagemMidia } from "../components/identidade";
 import { BarraAdmin } from "../components/barra-admin";
+import { WhatsAppConversa } from "../components/whatsapp-conversa";
 import logoAgenzia from "../assets/agenzia-italia.svg?url";
 import { comLang, isLang, langDoCaminho, LOCALE, semLang, useT } from "../i18n";
 
@@ -166,6 +167,7 @@ export default function Publico() {
           </div>
         </div>
       </footer>
+      <WhatsAppConversa numero={site.whatsapp ?? ""} nomeSite={site.name} />
     </>
   );
 }

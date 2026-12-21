@@ -29,6 +29,7 @@ import { temaDoWordPress, type Relatorio } from "./wordpress";
 import { sessaoValida, SESSION, sha256 } from "./sessao";
 import { montarLivro } from "./livro";
 import { avisoAssinado, criarPreferencia, lerPagamento } from "./pagamento";
+import { blocosParaRevisar, conversaParaTexto, perguntarIA, PROMPT_ORTOGRAFIA, promptAssistente, sugestoesValidas, temIA, type Fala } from "./ia";
 import { aplicarTrocasDocx, comentarDocx, docxParaHtml, ehDocx, textoDoBloco } from "./docx";
 import { apagarConta, nivel, PAPEIS, chamadaAberta, lerChamada, organizadoresDe, type Conta, contaDaSessao, contaDoEmail, COOKIE_CONTA, COOKIE_OAUTH, criarSessao, destinoSeguro, DIAS_SESSAO, encerrarSessao, idaAoGoogle, pedirLink, usarLink, cpfValido, TITULACOES, lerPerfil, perfilCompleto, PROVEDORES, type Provedor, urlDoProvedor, voltaDoProvedor, contaDoProvedor, ligarProvedor, type Liga } from "./contas";
 import { carregarDemo, siteVazio } from "./demo";
@@ -895,6 +896,53 @@ app.post("/conta/submissoes/:id/decisao", async (c) => {
     `Seu texto "${a.s.titulo}" (chamada "${a.s.chamada}") foi avaliado: ${DECISOES[d.decisao]}.${d.parecer ? `\n\nParecer dos organizadores:\n${d.parecer}` : ""}${proximo}\n\nVeja em ${enderecoDoSite(c)}/conta/textos/${a.s.id}`,
   );
   return c.json({ ok: true });
+});
+
+// ---------- IA: revisão ortográfica do texto enviado (vira sugestões de troca, como as do organizador) ----------
+const AUTOR_IA = "Revisão automática (IA)";
+app.post("/conta/submissoes/:id/ortografia", async (c) => {
+  const a = await paraAvaliar(c);
+  if (a instanceof Response) return a;
+  if (!(await temIA(c.env))) return fail(c, 409, "Cadastre uma chave de IA no painel (Ferramentas → IA) para usar a revisão automática");
+  if (await limited(c, `ortografia:${a.v.id}`, 3, DAY)) return fail(c, 429, "A revisão automática já rodou neste texto hoje");
+  const ja = new Set((await notasDa(c.env.DB, a.v.id)).map((n) => `${n.p}:${n.inicio}:${n.fim}`));
+  let total = 0;
+  for (const bloco of blocosParaRevisar(a.v.html).slice(0, 8)) {
+    const r = await perguntarIA(c.env, PROMPT_ORTOGRAFIA, bloco, { maxTokens: 4000, timeoutMs: 60_000 });
+    if (!r) continue;
+    for (const g of sugestoesValidas(a.v.html, r)) {
+      if (ja.has(`${g.p}:${g.inicio}:${g.fim}`)) continue;
+      ja.add(`${g.p}:${g.inicio}:${g.fim}`);
+      await c.env.DB.prepare("INSERT INTO submissoes_notas (id, versao_id, p, inicio, fim, trecho, comentario, autor, tipo, sugestao, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'troca', ?, ?)")
+        .bind(crypto.randomUUID(), a.v.id, g.p, g.inicio, g.fim, g.trecho, g.motivo, AUTOR_IA, g.sugestao, now())
+        .run();
+      total++;
+    }
+  }
+  return c.json({ ok: true, sugestoes: total });
+});
+
+// ---------- IA: assistente do botão de WhatsApp (conversa curta antes de ir para o WhatsApp) ----------
+const FalaInput = z.object({ de: z.enum(["pessoa", "site"]), texto: z.string().trim().min(1).max(1000) });
+app.get("/assistente", async (c) => c.json({ ia: await temIA(c.env) }));
+app.post("/assistente", async (c) => {
+  const d = await body(c, z.object({ falas: z.array(FalaInput).min(1).max(20) }));
+  if (d instanceof Response) return d;
+  if (await limited(c, "assistente", 30, 60 * 60_000)) return fail(c, 429, "Muitas mensagens seguidas. Continue pelo WhatsApp.");
+  const site = JSON.parse((await c.env.DB.prepare("SELECT data FROM pages WHERE key = 'site'").first<{ data: string }>())?.data ?? "{}") as Record<string, string>;
+  const { results: servicos } = await c.env.DB.prepare("SELECT i.title FROM items i JOIN paginas p ON p.id = i.pagina_id WHERE p.tipo = 'servicos' AND p.published = 1 LIMIT 20").all<{ title: string }>();
+  const { results: chamadas } = await c.env.DB.prepare("SELECT i.title, i.date, i.slug, p.slug AS pagina FROM items i JOIN paginas p ON p.id = i.pagina_id WHERE p.tipo = 'chamadas' AND p.published = 1 AND i.date >= date('now') LIMIT 10").all<{ title: string; date: string; slug: string; pagina: string }>();
+  const contato = [site.telefone && `telefone ${site.telefone}`, site.whatsapp && `WhatsApp ${site.whatsapp}`, site.email && `e-mail ${site.email}`, site.horario && `horário: ${site.horario.replace(/\n/g, "; ")}`].filter(Boolean).join(", ");
+  const system = promptAssistente({
+    nome: site.name ?? "",
+    descricao: [site.tagline, site.intro].filter(Boolean).join(" "),
+    contato,
+    servicos: servicos.map((s) => s.title),
+    chamadas: chamadas.map((x) => `${x.title} (inscrições até ${x.date.split("-").reverse().join("/")}, ${enderecoDoSite(c)}/${x.pagina}/${x.slug})`),
+  });
+  const texto = await perguntarIA(c.env, system, conversaParaTexto(d.falas as Fala[]), { maxTokens: 400, timeoutMs: 25_000 });
+  if (!texto) return fail(c, 502, "O atendimento automático não respondeu. Continue pelo WhatsApp.");
+  return c.json({ texto: texto.replace(/[*#_`]/g, "").slice(0, 1200) });
 });
 
 // ---------- revisão como no Word: respostas, aceitar/recusar sugestões e nova versão gerada sozinha ----------

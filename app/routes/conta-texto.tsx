@@ -222,6 +222,20 @@ export default function TextoEnviado({ loaderData: { texto: t } }: Route.Compone
     }
   }
   const comNotas = notas.length > 0;
+  const [revisandoIA, setRevisandoIA] = useState(false);
+  async function ortografia() {
+    setRevisandoIA(true);
+    setAviso("");
+    try {
+      const r = await api<{ sugestoes: number }>(`/conta/submissoes/${t.id}/ortografia`, { method: "POST" });
+      setAviso(r.sugestoes ? `A revisão automática sugeriu ${r.sugestoes} correç${r.sugestoes > 1 ? "ões" : "ão"}. Confira nos balões: apague as que não servem.` : "A revisão automática não achou erros.");
+      revalidate();
+    } catch (err) {
+      setAviso(err instanceof ApiError ? err.message : "A revisão automática falhou.");
+    } finally {
+      setRevisandoIA(false);
+    }
+  }
 
   return (
     <div className="container-site max-w-6xl pt-10 pb-40 sm:pt-14">
@@ -260,6 +274,7 @@ export default function TextoEnviado({ loaderData: { texto: t } }: Route.Compone
             <div className="faixa-revisao-grupo">
               <BotaoFaixa icone="balao" rotulo="Novo comentário" desligado={!sel || sel.fim <= sel.inicio} onClick={() => setForm("comentario")} />
               <BotaoFaixa icone="lapis" rotulo="Sugerir alteração" desligado={!sel} onClick={() => setForm("troca")} />
+              <BotaoFaixa icone="abc" rotulo={revisandoIA ? "Revisando…" : "Ortografia (IA)"} desligado={revisandoIA} onClick={ortografia} />
             </div>
           )}
           <div className="faixa-revisao-grupo">
@@ -349,6 +364,7 @@ const ICONES: Record<string, string> = {
   aceitar: "M5 12l5 5 9-10",
   rejeitar: "M6 6l12 12M18 6L6 18",
   todas: "M3 12l4 4 7-8M11 15l2 2 8-9",
+  abc: "M3 17l3-9 3 9M4 14h4M12 8v9h3a2.25 2.25 0 0 0 0-4.5H12M12 12.5h2.5a2.25 2.25 0 0 0 0-4.5H12M21 9.5a3 3 0 1 0 0 6",
 };
 function BotaoFaixa({ icone, rotulo, desligado, onClick }: { icone: string; rotulo: string; desligado?: boolean; onClick: () => void }) {
   return (

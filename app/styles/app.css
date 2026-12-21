@@ -1244,3 +1244,190 @@
   color: #b3261e;
   font-weight: 600;
 }
+
+/* ---------- Botão de WhatsApp com conversa (app/components/whatsapp-conversa.tsx) ---------- */
+.wp-conversa {
+  position: fixed;
+  right: max(1rem, env(safe-area-inset-right));
+  bottom: max(1rem, env(safe-area-inset-bottom));
+  z-index: 70;
+  display: grid;
+  justify-items: end;
+  gap: 0.75rem;
+}
+.wp-botao {
+  display: grid;
+  place-items: center;
+  width: 3.5rem;
+  height: 3.5rem;
+  border-radius: 999px;
+  background: #1f9e55;
+  color: #fff;
+  box-shadow: 0 12px 28px -10px rgb(0 0 0 / 0.45);
+  transition: transform 160ms var(--ease-out, ease-out);
+}
+.wp-botao:active {
+  transform: scale(0.95);
+}
+@media (hover: hover) and (pointer: fine) {
+  .wp-botao:hover {
+    transform: scale(1.05);
+  }
+}
+.wp-janela {
+  display: flex;
+  flex-direction: column;
+  width: min(22.5rem, calc(100vw - 2rem));
+  height: min(34rem, calc(100dvh - 7rem));
+  overflow: hidden;
+  border-radius: 1.1rem;
+  background: #efeae2;
+  box-shadow: 0 24px 60px -20px rgb(0 0 0 / 0.5);
+  transform-origin: bottom right;
+  animation: wp-entra 200ms var(--ease-out, ease-out);
+}
+@keyframes wp-entra {
+  from {
+    opacity: 0;
+    transform: scale(0.95) translateY(8px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wp-janela {
+    animation: none;
+  }
+}
+.wp-topo {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.75rem 0.9rem;
+  background: #075e54;
+  color: #fff;
+}
+.wp-topo small {
+  opacity: 0.8;
+}
+.wp-avatar {
+  display: grid;
+  place-items: center;
+  width: 2.2rem;
+  height: 2.2rem;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.15);
+}
+.wp-fechar {
+  margin-left: auto;
+  font-size: 1.6rem;
+  line-height: 1;
+  padding: 0 0.3rem;
+}
+.wp-falas {
+  flex: 1;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  padding: 0.9rem;
+}
+.wp-fala {
+  max-width: 85%;
+  padding: 0.45rem 0.7rem;
+  border-radius: 0.6rem;
+  font-size: 0.9rem;
+  line-height: 1.4;
+  color: #111b21;
+  text-align: left;
+  white-space: pre-line;
+  box-shadow: 0 1px 1px rgb(0 0 0 / 0.08);
+}
+.wp-fala-site {
+  align-self: flex-start;
+  background: #fff;
+  border-top-left-radius: 0.15rem;
+}
+.wp-fala-pessoa {
+  align-self: flex-end;
+  background: #d9fdd3;
+  border-top-right-radius: 0.15rem;
+}
+.wp-digitando {
+  display: flex;
+  gap: 0.25rem;
+}
+.wp-digitando span {
+  width: 0.4rem;
+  height: 0.4rem;
+  border-radius: 999px;
+  background: #8696a0;
+  animation: wp-ponto 1s infinite ease-in-out;
+}
+.wp-digitando span:nth-child(2) {
+  animation-delay: 0.15s;
+}
+.wp-digitando span:nth-child(3) {
+  animation-delay: 0.3s;
+}
+@keyframes wp-ponto {
+  50% {
+    opacity: 0.3;
+  }
+}
+.wp-opcoes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+.wp-opcoes button {
+  padding: 0.35rem 0.7rem;
+  border-radius: 999px;
+  background: #fff;
+  color: #075e54;
+  font-size: 0.82rem;
+  box-shadow: inset 0 0 0 1px #b6d9cf;
+}
+.wp-continuar {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0 0.9rem 0.5rem;
+  padding: 0.6rem;
+  border-radius: 999px;
+  background: #1f9e55;
+  color: #fff;
+  font-weight: 600;
+}
+.wp-escrever {
+  display: flex;
+  gap: 0.4rem;
+  padding: 0.5rem 0.6rem;
+  background: #f0f2f5;
+}
+.wp-escrever input {
+  flex: 1;
+  min-width: 0;
+  padding: 0.55rem 0.8rem;
+  border-radius: 999px;
+  background: #fff;
+  color: #111b21;
+  font-size: 0.9rem;
+}
+.wp-escrever button {
+  display: grid;
+  place-items: center;
+  width: 2.4rem;
+  border-radius: 999px;
+  background: #1f9e55;
+  color: #fff;
+}
+.wp-escrever button:disabled {
+  opacity: 0.5;
+}
+.wp-recomecar {
+  padding: 0.3rem;
+  background: #f0f2f5;
+  font-size: 0.75rem;
+  color: #54656f;
+  text-decoration: underline;
+}
