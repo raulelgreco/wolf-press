@@ -230,6 +230,8 @@ export async function carregarDemo(env: Pick<Env, "DB" | "MEDIA">): Promise<void
         .prepare("INSERT INTO paginas (id, slug, tipo, modelo, title, lead, body, foto, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
         .bind(id, p.slug, p.tipo, p.modelo, p.title, p.lead ?? "", p.body ?? "", img(p.foto), quando, quando),
     );
+    // Endereço antigo que levava a outro lugar esconderia a página nova (como no painel ao criar página).
+    linhas.push(db.prepare("DELETE FROM redirecionamentos WHERE de = ?").bind(`/${p.slug}`));
     (p.itens ?? []).forEach((it, i) =>
       linhas.push(
         db

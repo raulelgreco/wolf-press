@@ -24,9 +24,12 @@ describe("conteúdo de demonstração", () => {
       env.DB.prepare("DELETE FROM items"),
       env.DB.prepare("DELETE FROM paginas WHERE slug != 'privacidade'"),
     ]);
+    // Endereço antigo (página "contato" que foi renomeada e depois apagada) não pode esconder a página da demonstração.
+    await env.DB.prepare("INSERT OR REPLACE INTO redirecionamentos (de, para, created_at) VALUES ('/contato', '/fale-conosco', '2026-01-01')").run();
     expect(await (await api("/admin/demo", { headers: { cookie } })).json()).toEqual({ vazio: true });
     const r = await api("/admin/demo", { method: "POST", headers: { cookie } });
     expect(r.status).toBe(200);
+    expect(await (await api("/redirecionamento?de=%2Fcontato")).json()).toEqual({ para: null });
 
     const site = (await (await api("/site")).json()) as { site: { name: string }; config: { menus: { principal: { tipo: string; ref: string }[] }; categorias: { lista: { chave: string }[] } } };
     expect(site.site.name).toBe("Wolf Press Demo");

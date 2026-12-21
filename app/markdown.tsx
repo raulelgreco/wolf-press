@@ -7,7 +7,7 @@
  * uma linha `![descrição](/api/media/<uuid>)`. Imagem externa nunca carrega (sem rastreio por pixel).
  */
 import { IconeCartao } from "./components/icone-cartao";
-import { Fragment, type ReactNode } from "react";
+import { Fragment, useEffect, useState, type ReactNode } from "react";
 
 const headingId = (s: string) => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 
@@ -153,6 +153,34 @@ const semDoisPontos = (nodes: Inline[]): Inline[] => {
 const plain = (nodes: Inline[]): string =>
   nodes.map((n) => (n.t === "text" || n.t === "code" ? n.v : n.t === "br" ? " " : plain(n.c))).join("");
 
+// Legendas já pedidas nesta visita (uma pergunta por imagem).
+const legendas = new Map<string, Promise<string>>();
+const legendaDe = (id: string) => {
+  if (!legendas.has(id))
+    legendas.set(id, fetch(`/api/media/${encodeURIComponent(id)}/legenda`).then((r) => (r.ok ? (r.json() as Promise<{ legenda?: string }>) : { legenda: "" })).then((d) => d.legenda ?? "", () => ""));
+  return legendas.get(id)!;
+};
+
+/** Imagem do texto: legenda da Mídia; sem ela, o texto alternativo (como antes). */
+function Figura({ id, alt, src }: { id: string; alt: string; src: string }) {
+  const [daMidia, setDaMidia] = useState("");
+  useEffect(() => {
+    let vivo = true;
+    void legendaDe(id).then((l) => vivo && setDaMidia(l));
+    return () => {
+      vivo = false;
+    };
+  }, [id]);
+  // Largura e altura automáticas com limites: a imagem nunca estica nem achata.
+  const legenda = daMidia || (alt && alt !== "Descreva a imagem" ? alt : "");
+  return (
+    <figure className="figura">
+      <img src={src} alt={alt} loading="lazy" className="mx-auto h-auto max-h-[44rem] w-auto max-w-full rounded-2xl" />
+      {legenda && <figcaption>{legenda}</figcaption>}
+    </figure>
+  );
+}
+
 export function Markdown({
   source,
   className,
@@ -186,13 +214,7 @@ export function Markdown({
           );
         if (b.t === "img") {
           // Largura e altura automáticas com limites: a imagem nunca estica nem achata.
-          const legenda = b.alt && b.alt !== "Descreva a imagem" ? b.alt : "";
-          return (
-            <figure key={i} className="figura">
-              <img src={imageSrc?.(b.id) ?? `/api/media/${b.id}`} alt={b.alt} loading="lazy" className="mx-auto h-auto max-h-[44rem] w-auto max-w-full rounded-2xl" />
-              {legenda && <figcaption>{legenda}</figcaption>}
-            </figure>
-          );
+          return <Figura key={i} id={b.id} alt={b.alt} src={imageSrc?.(b.id) ?? `/api/media/${b.id}`} />;
         }
         if ("items" in b) {
           const List = b.t;

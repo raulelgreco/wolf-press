@@ -255,6 +255,11 @@ describe("biblioteca de imagens e painel inicial", () => {
     expect((await api(`/admin/media/${id}`, { method: "PATCH", headers: h, body: JSON.stringify({ name: "  Pôr do sol  ", legenda: "Foto de 2026", descricao: "Tirada em Santos." }) })).status).toBe(200);
     const m = ((await (await api("/admin/media", { headers: h })).json()) as Record<string, unknown>[]).find((x) => x.id === id)!;
     expect(m).toMatchObject({ name: "Pôr do sol", alt: "Mar ao fim da tarde", legenda: "Foto de 2026", descricao: "Tirada em Santos." });
+    // o site mostra a legenda embaixo da imagem (a descrição fica só no painel, como no WordPress)
+    const pub = await SELF.fetch(`${ORIGIN}/api/media/${id}/legenda`);
+    expect(await pub.json()).toEqual({ legenda: "Foto de 2026" });
+    expect(pub.headers.get("cache-control")).toMatch(/max-age/);
+    expect(await (await SELF.fetch(`${ORIGIN}/api/media/nao-existe/legenda`)).json()).toEqual({ legenda: "" });
     expect((await api(`/admin/media/${id}`, { method: "PATCH", headers: h, body: JSON.stringify({ name: "x".repeat(121) }) })).status).toBe(400);
     expect((await api(`/admin/media/${id}`, { method: "PATCH", headers: h, body: JSON.stringify({}) })).status).toBe(400);
   });

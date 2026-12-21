@@ -5,7 +5,7 @@
 <p align="center">
   <a href="LICENSE"><img alt="Licença GPL-3.0" src="https://img.shields.io/badge/licen%C3%A7a-GPL--3.0-c4d428?style=flat-square&labelColor=3b3327"></a>
   <img alt="Feito para Cloudflare" src="https://img.shields.io/badge/roda%20na-Cloudflare-418e8e?style=flat-square&labelColor=3b3327">
-  <img alt="Node.js em breve" src="https://img.shields.io/badge/Node.js-em%20breve-5a4e3c?style=flat-square&labelColor=3b3327">
+  <img alt="Também em Node.js" src="https://img.shields.io/badge/tamb%C3%A9m%20em-Node.js-5a4e3c?style=flat-square&labelColor=3b3327">
   <img alt="Idiomas" src="https://img.shields.io/badge/idiomas-PT%20%C2%B7%20EN%20%C2%B7%20IT%20%C2%B7%20ES-d8e472?style=flat-square&labelColor=3b3327">
 </p>
 
@@ -68,38 +68,29 @@ O **Wolf Press** é um sistema para criar e cuidar de sites de conteúdo (blogs,
 
 ## Começar agora
 
-> **Fase atual: pré-lançamento.** Uma instalação nova nasce vazia e neutra; para ver o sistema funcionando, carregue o conteúdo de demonstração pelo painel (veja abaixo). A instalação ainda é feita por comandos; o instalador com assistente está a caminho (veja o [caminho do projeto](#caminho-do-projeto)).
+Há três jeitos de ter um site Wolf Press, todos com o assistente `/instalar` no primeiro acesso e atualização pelo painel depois:
 
-Você precisa de [Node.js](https://nodejs.org) 22 ou mais novo, do [pnpm](https://pnpm.io) e de uma conta gratuita na [Cloudflare](https://dash.cloudflare.com/sign-up).
+- **Cloudflare, sem Terminal:** o botão [Implantar na Cloudflare](#instalar-um-site-novo-na-cloudflare).
+- **Cloudflare, pelo Terminal:** `pnpm instalar "Nome do site"` (mesma seção).
+- **Hospedagem comum com Node.js** (como o cPanel): [veja abaixo](#hospedagem-comum-com-nodejs-cpanel).
 
-### No seu computador
+Uma instalação nova nasce vazia e neutra; para ver o sistema funcionando, carregue o conteúdo de demonstração pelo painel (veja abaixo).
+
+### No seu computador (para testar ou desenvolver)
+
+Você precisa de [Node.js](https://nodejs.org) 22.13 ou mais novo e do [pnpm](https://pnpm.io).
 
 ```bash
-git clone https://github.com/raulgreco/wolf-press.git
+git clone https://github.com/raulelgreco/wolf-press.git
 cd wolf-press
 pnpm install
-pnpm senha                                             # cria a senha do painel (fica em .dev.vars, fora do git)
-echo "KEK=$(openssl rand -base64 32)" >> .dev.vars      # chave mestra que protege as chaves de IA
-pnpm db:migrate                                        # cria o banco local
-pnpm preview                                           # abre em http://localhost:8787
+echo "KEK=$(openssl rand -base64 32)" >> .dev.vars              # chave mestra que protege as chaves de IA
+echo "CODIGO_INSTALACAO=$(openssl rand -hex 8)" >> .dev.vars    # código pedido pelo assistente
+pnpm db:migrate                                                # cria o banco local
+pnpm preview                                                   # abre em http://localhost:8787
 ```
 
-Entre em `http://localhost:8787/admin` com o e-mail de `ADMIN_EMAIL` (no `wrangler.jsonc`) e a senha criada acima.
-
-No primeiro login, o administrador passa a morar no banco (tabela `users`): dali em diante a senha se troca no painel, em **Usuários → Seu perfil**, e as variáveis `ADMIN_EMAIL` e `ADMIN_PASSWORD_HASH` deixam de valer para o login.
-
-### Na internet (Cloudflare)
-
-```bash
-pnpm wrangler d1 create wolf-press                     # copie o database_id para o wrangler.jsonc
-pnpm wrangler r2 bucket create wolf-press-media
-pnpm wrangler d1 migrations apply DB --remote
-pnpm wrangler secret put ADMIN_PASSWORD_HASH           # cole o resultado de "pnpm senha"
-openssl rand -base64 32 | pnpm wrangler secret put KEK # guarde uma cópia desta chave
-pnpm deploy
-```
-
-Antes, troque no `wrangler.jsonc` o `ADMIN_EMAIL`, o `SITE_URL` e, se quiser avisos do formulário por e-mail, o `SMTP_HOST` e o `SMTP_USER` (a senha vai no segredo `SMTP_PASS`).
+Abra `http://localhost:8787`: ele leva ao assistente `/instalar`. Use o código que está no `.dev.vars` (fora do git) e crie o administrador. Depois, a senha se troca no painel, em **Usuários → Seu perfil**.
 
 ### Tradução automática
 
@@ -196,20 +187,22 @@ O zip pode trazer também `previa.jpg` e `fundo.jpg` (ou `.png`, `.webp`, `.avif
 - [x] Vídeos (YouTube e Vimeo), podcast, links, vagas, cardápio, glossário, documentos, unidades, página de apresentação e formulário próprio
 - [x] **Temas de aparência**: enviar, pré-visualizar e ativar, e importar cores e fontes de temas de blocos do WordPress; mais de 1.900 fontes do Google, copiadas para o próprio site
 - [x] **Núcleo separado do conteúdo**: site novo nasce vazio, demonstração pelo painel e extensões para as peças próprias de cada site
-- [ ] Instalação em hospedagem com **Node.js** (como o "Setup Node.js App" do cPanel)
-- [ ] **Assistente de instalação** no navegador e botão "Implantar na Cloudflare"
-- [ ] **Versões e atualização pelo painel**, com pacotes assinados, cópia de segurança e volta automática
+- [x] Instalação em hospedagem com **Node.js** (como o "Setup Node.js App" do cPanel)
+- [x] **Assistente de instalação** no navegador e botão "Implantar na Cloudflare"
+- [x] **Versões e atualização pelo painel**, com pacotes assinados, cópia de segurança e volta automática
 - [ ] **Conversor completo de temas do WordPress**: além de cores, fontes e imagens (já prontos), converter também modelos de página e partes
 - [ ] Usuários com papéis, comentários, formulários, cópias de segurança e mais
 
 ## Como é feito
 
-**Frente:** React Router e Tailwind CSS · **Servidor:** Hono · **Dados:** Cloudflare D1 (banco) e R2 (imagens) · **Testes:** Vitest no próprio ambiente da Cloudflare.
+**Frente:** React Router e Tailwind CSS · **Servidor:** Hono · **Dados:** Cloudflare D1 (banco) e R2 (imagens), ou SQLite e uma pasta no Node.js · **Testes:** Vitest no próprio ambiente da Cloudflare e no Node.js.
 
 ```text
 app/         painel e site (React)
 worker/      servidor e API (Hono)
 migrations/  mudanças do banco, em ordem
+node/        o mesmo servidor rodando em Node.js (banco SQLite, imagens em pasta)
+scripts/     instaladores, chave de assinatura e lançamento de versões
 test/        testes da API, do SEO e das traduções
 ```
 

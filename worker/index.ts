@@ -270,6 +270,12 @@ app.get("/fontes/:id/:arquivo", async (c) => {
   });
 });
 
+// Legenda da Mídia, mostrada embaixo da imagem nas matérias e páginas (vazia se não houver).
+app.get("/media/:id/legenda", async (c) => {
+  const r = await c.env.DB.prepare("SELECT legenda FROM media WHERE id = ?").bind(c.req.param("id")).first<{ legenda: string | null }>();
+  return c.json({ legenda: r?.legenda ?? "" }, 200, { "cache-control": "public, max-age=300" });
+});
+
 app.get("/media/:id", async (c) => {
   const id = c.req.param("id");
   if (!/^[0-9a-f-]{36}$/.test(id)) return fail(c, 404, "Imagem não encontrada");
