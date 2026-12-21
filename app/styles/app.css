@@ -1032,3 +1032,212 @@
   padding-top: 1rem;
   font-size: 0.9em;
 }
+
+/* ---------- Revisão como no Word (app/routes/conta-texto.tsx) ---------- */
+/* Alterações sugeridas: exclusão riscada e inclusão sublinhada, em vermelho; aceitas ficam como texto normal. */
+.rev-del {
+  color: #b3261e;
+  text-decoration: line-through;
+  text-decoration-thickness: 1.5px;
+}
+.rev-ins {
+  color: #b3261e;
+  text-decoration: underline;
+  text-decoration-thickness: 1.5px;
+}
+.rev-del.rev-aceita {
+  display: none;
+}
+.rev-ins.rev-aceita {
+  color: inherit;
+  text-decoration: none;
+  background: rgb(47 122 70 / 0.12);
+}
+.texto-enviado[data-exibir="final"] .rev-del {
+  display: none;
+}
+.texto-enviado[data-exibir="final"] .rev-ins,
+.texto-enviado[data-exibir="original"] .rev-del {
+  color: inherit;
+  text-decoration: none;
+  background: none;
+}
+.texto-enviado[data-exibir="original"] .rev-ins {
+  display: none;
+}
+.texto-enviado[data-exibir="original"] .rev-del.rev-aceita {
+  display: inline;
+}
+.texto-enviado[data-exibir="final"] .grifo-nota,
+.texto-enviado[data-exibir="original"] .grifo-nota {
+  background: none;
+}
+.rev-ativa {
+  outline: 2px solid var(--color-mar);
+  outline-offset: 1px;
+  border-radius: 2px;
+}
+
+/* Faixa de ferramentas "Revisão", parecida com a do Word: fica presa no topo ao rolar. */
+.faixa-revisao {
+  position: sticky;
+  top: 0.5rem;
+  z-index: 30;
+  margin-top: 2rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 0.25rem;
+  padding: 0.35rem;
+  border-radius: 0.9rem;
+  background: var(--color-papel);
+  box-shadow: 0 10px 30px -18px rgb(0 0 0 / 0.35), inset 0 0 0 1px var(--color-linha);
+}
+.faixa-revisao-aba {
+  align-self: center;
+  padding: 0.35rem 0.8rem;
+  border-radius: 0.6rem;
+  background: var(--color-mar);
+  color: var(--color-papel);
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.faixa-revisao-grupo {
+  display: flex;
+  align-items: stretch;
+  gap: 0.1rem;
+  padding-inline: 0.35rem;
+  border-left: 1px solid var(--color-linha);
+}
+.faixa-revisao-botao {
+  display: grid;
+  justify-items: center;
+  gap: 0.15rem;
+  min-width: 4.5rem;
+  padding: 0.35rem 0.5rem;
+  border-radius: 0.55rem;
+  font-size: 0.72rem;
+  line-height: 1.1;
+  color: var(--color-terra-escura);
+  transition: background-color 150ms ease, transform 150ms var(--ease-out, ease-out);
+}
+.faixa-revisao-botao:active:not(:disabled) {
+  transform: scale(0.97);
+}
+@media (hover: hover) and (pointer: fine) {
+  .faixa-revisao-botao:hover:not(:disabled) {
+    background: var(--color-creme);
+  }
+}
+.faixa-revisao-botao:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+.faixa-revisao-exibir {
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.8rem;
+  color: var(--color-terra);
+}
+.faixa-revisao-exibir select {
+  border-radius: 0.5rem;
+  padding: 0.35rem 0.5rem;
+  background: var(--color-creme);
+  color: var(--color-terra-escura);
+}
+.faixa-revisao-concluir {
+  margin-left: auto;
+  align-self: center;
+}
+.faixa-revisao-concluir:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Texto à esquerda e balões na margem direita (no celular, balões embaixo do texto). */
+.revisao-grade {
+  display: grid;
+  gap: 2rem;
+}
+.revisao-grade > article {
+  max-width: 48rem;
+}
+.revisao-margem {
+  display: grid;
+  gap: 0.75rem;
+  align-content: start;
+}
+@media (min-width: 64rem) {
+  .revisao-grade {
+    grid-template-columns: minmax(0, 1fr) 19rem;
+  }
+  .revisao-margem {
+    position: relative;
+    display: block;
+    min-height: 100%;
+  }
+}
+.balao-revisao {
+  padding: 0.7rem 0.85rem;
+  border-radius: 0.6rem;
+  border-left: 3px solid #c9a227;
+  background: var(--color-papel);
+  box-shadow: 0 6px 18px -12px rgb(0 0 0 / 0.35), inset 0 0 0 1px var(--color-linha);
+  font-size: 0.85rem;
+  line-height: 1.45;
+  text-align: left;
+  color: var(--color-terra-escura);
+  cursor: pointer;
+  transition: box-shadow 150ms ease, top 200ms var(--ease-out, ease-out);
+}
+.balao-troca {
+  border-left-color: #b3261e;
+}
+.balao-ativo {
+  box-shadow: 0 10px 24px -12px rgb(0 0 0 / 0.45), inset 0 0 0 2px var(--color-mar);
+}
+.balao-decidido {
+  opacity: 0.75;
+}
+.balao-cabeca {
+  font-size: 0.75rem;
+  color: var(--color-terra);
+}
+.balao-troca-texto del {
+  color: #b3261e;
+}
+.balao-troca-texto ins {
+  color: #b3261e;
+  text-decoration: underline;
+}
+.balao-resposta {
+  margin-top: 0.5rem;
+  padding-left: 0.6rem;
+  border-left: 2px solid var(--color-linha);
+}
+.balao-estado {
+  margin-top: 0.4rem;
+  font-weight: 600;
+  font-size: 0.8rem;
+}
+.balao-acoes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-top: 0.4rem;
+  font-size: 0.8rem;
+}
+.balao-acoes button {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.balao-aceitar {
+  color: #2f7a46;
+  font-weight: 600;
+}
+.balao-rejeitar {
+  color: #b3261e;
+  font-weight: 600;
+}

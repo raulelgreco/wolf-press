@@ -1,12 +1,14 @@
-// Leitura e avaliação de um texto enviado a uma chamada. Organizador: seleciona um trecho, grifa em amarelo com
-// comentário e decide. Autor: vê grifos e parecer depois da decisão, baixa o Word comentado e manda nova versão.
-import { useEffect, useRef, useState, type FormEvent } from "react";
+// Leitura e revisão de um texto enviado a uma chamada, como a "Revisão" do Word. Organizador: seleciona um trecho e
+// comenta ou sugere alteração (trocar, excluir, incluir), responde e decide. Autor: depois da decisão vê os balões,
+// responde, aceita ou rejeita cada sugestão e conclui: as aceitas entram sozinhas na nova versão.
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { Link, redirect, useRevalidator } from "react-router";
 import type { Route } from "./+types/conta-texto";
 import { api, ApiError, fmtData, fmtReais, tituloSite } from "../api";
 import { SITUACAO } from "./conta";
 
-type Nota = { id: string; p: number; inicio: number; fim: number; trecho: string; comentario: string; autor: string };
+type Resposta = { id: string; autor: string; papel: string; texto: string; created_at: string };
+type Nota = { id: string; p: number; inicio: number; fim: number; trecho: string; comentario: string; autor: string; tipo: "comentario" | "troca"; sugestao: string; estado: "aberta" | "aceita" | "recusada"; created_at: string; respostas: Resposta[] };
 type Rodada = { numero: number; decisao: string; parecer: string; enviado: string; decidido: string; notas: number };
 type Texto = {
   id: string;
@@ -61,7 +63,8 @@ const posicao = (bloco: Element, no: Node, off: number) => {
   f.querySelectorAll("sup").forEach((s) => s.remove());
   return f.textContent?.length ?? 0;
 };
-function grifar(bloco: Element, inicio: number, fim: number, titulo: string) {
+/** Envolve o trecho [inicio, fim) do bloco em elementos `tag` (um por pedaço de texto). */
+function envolver(bloco: Element, inicio: number, fim: number, tag: string, classe: string, nota: string) {
   let pos = 0;
   for (const t of textos(bloco)) {
     const a = pos;
@@ -71,110 +74,415 @@ function grifar(bloco: Element, inicio: number, fim: number, titulo: string) {
     let alvo = t;
     if (inicio > a) alvo = alvo.splitText(inicio - a);
     if (fim < b) alvo.splitText(fim - Math.max(a, inicio));
-    const m = document.createElement("mark");
-    m.className = "grifo-nota";
-    m.title = titulo;
+    const m = document.createElement(tag);
+    m.className = classe;
+    m.dataset.nota = nota;
     alvo.parentNode!.insertBefore(m, alvo);
     m.appendChild(alvo);
   }
 }
+/** Põe o texto sugerido na posição `pos` do bloco (contada sem o que já foi incluído). */
+function incluir(bloco: Element, pos: number, texto: string, classe: string, nota: string) {
+  const el = document.createElement("ins");
+  el.className = classe;
+  el.dataset.nota = nota;
+  el.textContent = texto;
+  let p = 0;
+  for (const t of textos(bloco)) {
+    if (t.parentElement?.closest("ins")) continue;
+    if (pos <= p + t.length) {
+      const depois = pos - p < t.length ? t.splitText(pos - p) : t.nextSibling;
+      // Depois de um trecho excluído, a inclusão vem logo após o riscado (como no Word).
+      const pai = t.parentElement?.closest("del") && pos - p === t.length ? t.parentElement.closest("del")! : null;
+      if (pai) pai.parentNode!.insertBefore(el, pai.nextSibling);
+      else t.parentNode!.insertBefore(el, depois);
+      return;
+    }
+    p += t.length;
+  }
+  bloco.appendChild(el);
+}
 
 type Selecao = { p: number; inicio: number; fim: number; trecho: string };
+type Exibir = "marcacao" | "final" | "original";
+const ordem = (a: Nota, b: Nota) => a.p - b.p || a.inicio - b.inicio || a.fim - b.fim;
 
 export default function TextoEnviado({ loaderData: { texto: t } }: Route.ComponentProps) {
   const { revalidate } = useRevalidator();
   const artigo = useRef<HTMLElement>(null);
+  const margem = useRef<HTMLDivElement>(null);
   const [sel, setSel] = useState<Selecao | null>(null);
+  const [form, setForm] = useState<"comentario" | "troca" | null>(null);
   const [aviso, setAviso] = useState("");
+  const [ativa, setAtiva] = useState<string | null>(null);
+  const [exibir, setExibir] = useState<Exibir>("marcacao");
+  const [tops, setTops] = useState<Record<string, number>>({});
   const avaliando = t.papel === "organizador" && t.situacao === "enviado";
+  const revisando = t.papel === "autor" && t.situacao === "aprovado_modificacoes";
+  const notas = [...t.notas].sort(ordem);
+  const abertas = notas.filter((n) => n.tipo === "troca" && n.estado === "aberta");
 
-  // O HTML vem do servidor (worker/docx.ts: só marcas dele, texto escapado); os grifos entram por cima.
+  // O HTML vem do servidor (worker/docx.ts: só marcas dele, texto escapado); as marcas de revisão entram por cima.
   useEffect(() => {
     const el = artigo.current;
     if (!el) return;
     el.innerHTML = t.html;
-    for (const n of t.notas) {
+    const vivas = t.notas.filter((n) => !(n.tipo === "troca" && n.estado === "recusada"));
+    for (const n of vivas) {
       const b = el.querySelector(`[data-p="${n.p}"]`);
-      if (b) grifar(b, n.inicio, n.fim, n.comentario);
+      if (!b || n.fim <= n.inicio) continue;
+      if (n.tipo === "troca") envolver(b, n.inicio, n.fim, "del", n.estado === "aceita" ? "rev-del rev-aceita" : "rev-del", n.id);
+      else envolver(b, n.inicio, n.fim, "mark", "grifo-nota", n.id);
+    }
+    // Inclusões por último, do fim para o começo, para as posições não andarem.
+    for (const n of [...vivas].filter((n) => n.tipo === "troca" && n.sugestao).sort((a, b) => b.p - a.p || b.fim - a.fim)) {
+      const b = el.querySelector(`[data-p="${n.p}"]`);
+      if (b) incluir(b, n.fim, n.sugestao, n.estado === "aceita" ? "rev-ins rev-aceita" : "rev-ins", n.id);
     }
   }, [t.html, t.notas]);
+
+  // Balões na margem, na altura do trecho (como no Word); um não cobre o outro.
+  useLayoutEffect(() => {
+    const el = artigo.current;
+    const mg = margem.current;
+    if (!el || !mg || !window.matchMedia("(min-width: 64rem)").matches) return setTops({});
+    const base = mg.getBoundingClientRect().top;
+    const novo: Record<string, number> = {};
+    let livre = 0;
+    for (const n of notas) {
+      const alvo = el.querySelector(`[data-nota="${n.id}"]`) ?? el.querySelector(`[data-p="${n.p}"]`);
+      const balao = mg.querySelector<HTMLElement>(`[data-balao="${n.id}"]`);
+      if (!alvo || !balao) continue;
+      const y = Math.max(alvo.getBoundingClientRect().top - base, livre);
+      novo[n.id] = y;
+      livre = y + balao.offsetHeight + 12;
+    }
+    setTops((v) => (JSON.stringify(v) === JSON.stringify(novo) ? v : novo));
+  });
+
+  // Destaca o trecho da nota ativa.
+  useEffect(() => {
+    artigo.current?.querySelectorAll(".rev-ativa").forEach((x) => x.classList.remove("rev-ativa"));
+    if (ativa) artigo.current?.querySelectorAll(`[data-nota="${ativa}"]`).forEach((x) => x.classList.add("rev-ativa"));
+  }, [ativa, t.notas]);
 
   function aoSelecionar() {
     if (!avaliando) return;
     const s = window.getSelection();
-    if (!s || s.isCollapsed || !artigo.current) return;
+    if (!s || !s.rangeCount || !artigo.current) return;
     const r = s.getRangeAt(0);
     const b1 = (r.startContainer.nodeType === 1 ? (r.startContainer as Element) : r.startContainer.parentElement)?.closest("[data-p]");
     const b2 = (r.endContainer.nodeType === 1 ? (r.endContainer as Element) : r.endContainer.parentElement)?.closest("[data-p]");
     if (!b1 || !artigo.current.contains(b1)) return;
     if (b1 !== b2) return setAviso("Selecione dentro de um único parágrafo.");
+    if (r.startContainer.parentElement?.closest("ins") || r.endContainer.parentElement?.closest("ins")) return setAviso("Selecione no texto do autor, fora das inclusões sugeridas.");
     const inicio = posicao(b1, r.startContainer, r.startOffset);
     const fim = posicao(b1, r.endContainer, r.endOffset);
-    const trecho = textos(b1).map((x) => x.data).join("").slice(inicio, fim);
-    if (!trecho.trim()) return;
+    const trecho = textos(b1).filter((x) => !x.parentElement?.closest("ins")).map((x) => x.data).join("").slice(inicio, fim);
     setAviso("");
     setSel({ p: Number(b1.getAttribute("data-p")), inicio, fim, trecho });
   }
 
-  return (
-    <div className="container-site max-w-3xl pt-10 pb-40 sm:pt-14">
-      <Link to="/conta" className="text-sm text-mar-escuro underline">
-        ‹ Minha área
-      </Link>
-      <p className="mt-6 text-sm font-semibold uppercase tracking-[0.12em] text-mar-escuro">{t.chamada}</p>
-      <h1 className="mt-2 text-[clamp(2rem,4.5vw,3rem)] font-bold leading-tight tracking-[-0.02em] text-terra-escura">{t.titulo}</h1>
-      <p className="mt-3 text-left text-terra">
-        {t.autor || t.email}
-        {t.coautores && `, com ${t.coautores}`} · enviado em {fmtData(t.enviado, { day: "numeric", month: "long", year: "numeric" })} · versão {t.versao}
-      </p>
-      <p className="mt-4 inline-block rounded-full bg-creme px-3 py-1 text-sm font-semibold text-terra-escura">{SITUACAO[t.situacao] ?? t.situacao}</p>
+  const irPara = (passo: 1 | -1) => {
+    if (!notas.length) return;
+    const i = notas.findIndex((n) => n.id === ativa);
+    const n = notas[(i + passo + notas.length) % notas.length]!;
+    setAtiva(n.id);
+    artigo.current?.querySelector(`[data-nota="${n.id}"], [data-p="${n.p}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" });
+  };
+  const decidir = async (id: string, acao: "aceitar" | "recusar" | "reabrir") => {
+    try {
+      await api(`/conta/submissoes/${t.id}/notas/${id}/${acao}`, { method: "POST" });
+      revalidate();
+    } catch (err) {
+      setAviso(err instanceof ApiError ? err.message : "Não foi possível salvar.");
+    }
+  };
+  const ativaTroca = notas.find((n) => n.id === ativa && n.tipo === "troca");
+  async function aceitarTodas() {
+    for (const n of abertas) await api(`/conta/submissoes/${t.id}/notas/${n.id}/aceitar`, { method: "POST" }).catch(() => null);
+    revalidate();
+  }
+  async function concluir() {
+    if (!window.confirm("Gerar a nova versão com as sugestões aceitas e mandar para os organizadores?")) return;
+    try {
+      await api(`/conta/submissoes/${t.id}/concluir`, { method: "POST" });
+      revalidate();
+    } catch (err) {
+      setAviso(err instanceof ApiError ? err.message : "Não foi possível concluir.");
+    }
+  }
+  const comNotas = notas.length > 0;
 
-      <div className="mt-6 flex flex-wrap gap-3">
-        <a href={`/api/conta/submissoes/${t.id}/arquivo`} className="btn btn-ghost">
-          {t.notas.length ? "Baixar o Word com os comentários" : "Baixar o Word"}
-        </a>
+  return (
+    <div className="container-site max-w-6xl pt-10 pb-40 sm:pt-14">
+      <div className="max-w-3xl">
+        <Link to="/conta" className="text-sm text-mar-escuro underline">
+          ‹ Minha área
+        </Link>
+        <p className="mt-6 text-sm font-semibold uppercase tracking-[0.12em] text-mar-escuro">{t.chamada}</p>
+        <h1 className="mt-2 text-[clamp(2rem,4.5vw,3rem)] font-bold leading-tight tracking-[-0.02em] text-terra-escura">{t.titulo}</h1>
+        <p className="mt-3 text-left text-terra">
+          {t.autor || t.email}
+          {t.coautores && `, com ${t.coautores}`} · enviado em {fmtData(t.enviado, { day: "numeric", month: "long", year: "numeric" })} · versão {t.versao}
+        </p>
+        <p className="mt-4 inline-block rounded-full bg-creme px-3 py-1 text-sm font-semibold text-terra-escura">{SITUACAO[t.situacao] ?? t.situacao}</p>
+
+        <div className="mt-6 flex flex-wrap gap-3">
+          <a href={`/api/conta/submissoes/${t.id}/arquivo`} className="btn btn-ghost">
+            {comNotas ? "Baixar o Word com a revisão" : "Baixar o Word"}
+          </a>
+        </div>
+
+        {t.situacao === "aprovado" && (t.pedido?.status === "pago" || t.papel === "autor") && <Pagamento texto={t} />}
+
+        {revisando && <NovaVersao id={t.id} parecer={t.rodadas[0]?.parecer ?? ""} aoEnviar={revalidate} />}
+
+        <section className="mt-10 rounded-[1.5rem] bg-creme/60 p-6">
+          <h2 className="text-sm font-semibold uppercase tracking-[0.12em] text-mar-escuro">Resumo</h2>
+          <p className="mt-2 whitespace-pre-line text-left text-terra-escura">{t.resumo}</p>
+        </section>
       </div>
 
-      {t.situacao === "aprovado" && (t.pedido?.status === "pago" || t.papel === "autor") && <Pagamento texto={t} />}
-
-      {t.papel === "autor" && t.situacao === "aprovado_modificacoes" && <NovaVersao id={t.id} parecer={t.rodadas[0]?.parecer ?? ""} aoEnviar={revalidate} />}
-
-      <section className="mt-10 rounded-[1.5rem] bg-creme/60 p-6">
-        <h2 className="text-sm font-semibold uppercase tracking-[0.12em] text-mar-escuro">Resumo</h2>
-        <p className="mt-2 whitespace-pre-line text-left text-terra-escura">{t.resumo}</p>
-      </section>
-
-      {avaliando && (
-        <p className="mt-8 rounded-[1rem] border border-linha p-4 text-left text-sm text-terra">
-          Para comentar, selecione um trecho do texto: ele fica grifado em amarelo e o comentário vai para o autor, aqui e no Word. No fim da página, escolha a decisão.
-        </p>
+      {(avaliando || revisando || comNotas) && (
+        <div className="faixa-revisao" role="toolbar" aria-label="Revisão">
+          <span className="faixa-revisao-aba">Revisão</span>
+          {avaliando && (
+            <div className="faixa-revisao-grupo">
+              <BotaoFaixa icone="balao" rotulo="Novo comentário" desligado={!sel || sel.fim <= sel.inicio} onClick={() => setForm("comentario")} />
+              <BotaoFaixa icone="lapis" rotulo="Sugerir alteração" desligado={!sel} onClick={() => setForm("troca")} />
+            </div>
+          )}
+          <div className="faixa-revisao-grupo">
+            <BotaoFaixa icone="anterior" rotulo="Anterior" desligado={!comNotas} onClick={() => irPara(-1)} />
+            <BotaoFaixa icone="proximo" rotulo="Próximo" desligado={!comNotas} onClick={() => irPara(1)} />
+          </div>
+          {revisando && (
+            <div className="faixa-revisao-grupo">
+              <BotaoFaixa icone="aceitar" rotulo="Aceitar" desligado={!ativaTroca || ativaTroca.estado !== "aberta"} onClick={() => ativaTroca && decidir(ativaTroca.id, "aceitar")} />
+              <BotaoFaixa icone="rejeitar" rotulo="Rejeitar" desligado={!ativaTroca || ativaTroca.estado !== "aberta"} onClick={() => ativaTroca && decidir(ativaTroca.id, "recusar")} />
+              <BotaoFaixa icone="todas" rotulo="Aceitar todas" desligado={!abertas.length} onClick={aceitarTodas} />
+            </div>
+          )}
+          <label className="faixa-revisao-grupo faixa-revisao-exibir">
+            <span>Exibir</span>
+            <select value={exibir} onChange={(e) => setExibir(e.target.value as Exibir)}>
+              <option value="marcacao">Marcação completa</option>
+              <option value="final">Sem marcação (como fica)</option>
+              <option value="original">Original</option>
+            </select>
+          </label>
+          {revisando && (
+            <button type="button" className="btn btn-lima faixa-revisao-concluir" disabled={abertas.length > 0} title={abertas.length ? "Aceite ou rejeite todas as sugestões primeiro" : ""} onClick={concluir}>
+              Concluir revisão{abertas.length ? ` (${abertas.length} pendente${abertas.length > 1 ? "s" : ""})` : ""}
+            </button>
+          )}
+        </div>
       )}
+      {avaliando && <p className="mt-3 max-w-3xl text-left text-sm text-terra">Selecione um trecho (ou clique num ponto do texto para incluir palavras) e use a faixa Revisão. No fim da página, escolha a decisão.</p>}
       {aviso && (
         <p role="alert" className="mt-4 text-[#b3402e]">
           {aviso}
         </p>
       )}
 
-      <article ref={artigo} onMouseUp={aoSelecionar} onKeyUp={aoSelecionar} onTouchEnd={aoSelecionar} className="prosa texto-enviado mt-8" />
+      <div className="revisao-grade mt-8">
+        <article ref={artigo} data-exibir={exibir} onMouseUp={aoSelecionar} onKeyUp={aoSelecionar} onTouchEnd={aoSelecionar} className="prosa texto-enviado" />
+        {comNotas && (
+          <div ref={margem} className="revisao-margem" aria-label="Comentários e sugestões">
+            {notas.map((n) => (
+              <Balao
+                key={n.id}
+                n={n}
+                textoId={t.id}
+                top={tops[n.id]}
+                ativa={ativa === n.id}
+                ativar={() => setAtiva(n.id)}
+                podeApagar={avaliando}
+                podeResponder={t.papel === "organizador" || t.situacao !== "enviado"}
+                podeDecidir={revisando}
+                decidir={decidir}
+                aoMudar={revalidate}
+              />
+            ))}
+          </div>
+        )}
+      </div>
 
-      {t.notas.length > 0 && <Comentarios texto={t} podeApagar={avaliando} aoMudar={revalidate} />}
-      {avaliando && <Decisao id={t.id} aoDecidir={revalidate} />}
-      {t.rodadas.length > 0 && <Historico texto={t} />}
+      <div className="max-w-3xl">
+        {avaliando && <Decisao id={t.id} aoDecidir={revalidate} />}
+        {t.rodadas.length > 0 && <Historico texto={t} />}
+      </div>
 
-      {sel && <NovoGrifo id={t.id} sel={sel} fechar={() => setSel(null)} aoSalvar={revalidate} />}
+      {sel && form && (
+        <NovaNota
+          id={t.id}
+          sel={sel}
+          tipo={form}
+          fechar={() => setForm(null)}
+          aoSalvar={() => {
+            setSel(null);
+            revalidate();
+          }}
+        />
+      )}
     </div>
   );
 }
 
 const subtitulo = "text-sm font-semibold uppercase tracking-[0.12em] text-mar-escuro";
 
-function NovoGrifo({ id, sel, fechar, aoSalvar }: { id: string; sel: Selecao; fechar: () => void; aoSalvar: () => void }) {
+const ICONES: Record<string, string> = {
+  balao: "M4 5h16v11H9l-5 4z",
+  lapis: "M4 20h4L19 9l-4-4L4 16zM14 6l4 4",
+  anterior: "M15 6l-6 6 6 6",
+  proximo: "M9 6l6 6-6 6",
+  aceitar: "M5 12l5 5 9-10",
+  rejeitar: "M6 6l12 12M18 6L6 18",
+  todas: "M3 12l4 4 7-8M11 15l2 2 8-9",
+};
+function BotaoFaixa({ icone, rotulo, desligado, onClick }: { icone: string; rotulo: string; desligado?: boolean; onClick: () => void }) {
+  return (
+    <button type="button" className="faixa-revisao-botao" disabled={desligado} onClick={onClick}>
+      <svg viewBox="0 0 24 24" aria-hidden className="size-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+        <path d={ICONES[icone]} />
+      </svg>
+      <span>{rotulo}</span>
+    </button>
+  );
+}
+
+const curto = (s: string, n = 120) => (s.length > n ? `${s.slice(0, n)}…` : s);
+function Balao(props: {
+  n: Nota;
+  textoId: string;
+  top?: number;
+  ativa: boolean;
+  ativar: () => void;
+  podeApagar: boolean;
+  podeResponder: boolean;
+  podeDecidir: boolean;
+  decidir: (id: string, acao: "aceitar" | "recusar" | "reabrir") => void;
+  aoMudar: () => void;
+}) {
+  const { n, textoId, top, ativa, ativar, podeApagar, podeResponder, podeDecidir, decidir, aoMudar } = props;
+  const [resposta, setResposta] = useState("");
+  const [respondendo, setRespondendo] = useState(false);
+  const [erro, setErro] = useState("");
+  const troca = n.tipo === "troca";
+  async function responder(e: FormEvent) {
+    e.preventDefault();
+    try {
+      await api(`/conta/submissoes/${textoId}/notas/${n.id}/respostas`, { method: "POST", json: { texto: resposta } });
+      setResposta("");
+      setRespondendo(false);
+      aoMudar();
+    } catch (err) {
+      setErro(err instanceof ApiError ? err.message : "Não foi possível responder.");
+    }
+  }
+  const apagar = async () => {
+    await api(`/conta/submissoes/${textoId}/notas/${n.id}`, { method: "DELETE" });
+    aoMudar();
+  };
+  return (
+    <div
+      data-balao={n.id}
+      onClick={ativar}
+      className={`balao-revisao ${troca ? "balao-troca" : ""} ${ativa ? "balao-ativo" : ""} ${n.estado !== "aberta" ? "balao-decidido" : ""}`}
+      style={top !== undefined ? { position: "absolute", top, insetInline: 0 } : undefined}
+    >
+      <p className="balao-cabeca">
+        <strong>{n.autor}</strong> · {fmtData(n.created_at, { day: "numeric", month: "short" })}
+      </p>
+      {troca ? (
+        <p className="balao-troca-texto">
+          {n.trecho && n.sugestao ? (
+            <>
+              Substituir <del>{curto(n.trecho, 80)}</del> por <ins>{curto(n.sugestao, 80)}</ins>
+            </>
+          ) : n.trecho ? (
+            <>
+              Excluir <del>{curto(n.trecho, 80)}</del>
+            </>
+          ) : (
+            <>
+              Incluir <ins>{curto(n.sugestao, 80)}</ins>
+            </>
+          )}
+        </p>
+      ) : (
+        <p className="text-xs text-terra/80">
+          <mark className="grifo-nota">{curto(n.trecho)}</mark>
+        </p>
+      )}
+      {n.comentario && <p className="mt-1 whitespace-pre-line">{n.comentario}</p>}
+      {n.respostas.map((r) => (
+        <div key={r.id} className="balao-resposta">
+          <p className="balao-cabeca">
+            <strong>{r.autor}</strong> · {fmtData(r.created_at, { day: "numeric", month: "short" })}
+          </p>
+          <p className="whitespace-pre-line">{r.texto}</p>
+        </div>
+      ))}
+      {troca && n.estado !== "aberta" && (
+        <p className={`balao-estado ${n.estado === "aceita" ? "text-[#2f7a46]" : "text-[#b3402e]"}`}>
+          {n.estado === "aceita" ? "✓ Aceita" : "✗ Rejeitada"}
+          {podeDecidir && (
+            <button type="button" className="ml-2 underline" onClick={() => decidir(n.id, "reabrir")}>
+              desfazer
+            </button>
+          )}
+        </p>
+      )}
+      <div className="balao-acoes">
+        {troca && podeDecidir && n.estado === "aberta" && (
+          <>
+            <button type="button" className="balao-aceitar" onClick={() => decidir(n.id, "aceitar")}>
+              ✓ Aceitar
+            </button>
+            <button type="button" className="balao-rejeitar" onClick={() => decidir(n.id, "recusar")}>
+              ✗ Rejeitar
+            </button>
+          </>
+        )}
+        {podeResponder && !respondendo && (
+          <button type="button" onClick={() => setRespondendo(true)}>
+            Responder
+          </button>
+        )}
+        {podeApagar && (
+          <button type="button" className="text-[#b3402e]" onClick={apagar}>
+            Apagar
+          </button>
+        )}
+      </div>
+      {respondendo && (
+        <form onSubmit={responder} className="mt-2 grid gap-2">
+          <textarea className="campo text-sm" rows={2} maxLength={3000} required autoFocus placeholder="Sua resposta" value={resposta} onChange={(e) => setResposta(e.target.value)} />
+          <div className="flex gap-2">
+            <button type="submit" className="btn btn-lima !px-3 !py-1 text-sm">
+              Responder
+            </button>
+            <button type="button" className="btn btn-ghost !px-3 !py-1 text-sm" onClick={() => setRespondendo(false)}>
+              Cancelar
+            </button>
+          </div>
+          {erro && <p className="text-sm text-[#b3402e]">{erro}</p>}
+        </form>
+      )}
+    </div>
+  );
+}
+
+function NovaNota({ id, sel, tipo, fechar, aoSalvar }: { id: string; sel: Selecao; tipo: "comentario" | "troca"; fechar: () => void; aoSalvar: () => void }) {
   const [comentario, setComentario] = useState("");
+  const [sugestao, setSugestao] = useState(sel.trecho);
   const [erro, setErro] = useState("");
   async function salvar(e: FormEvent) {
     e.preventDefault();
     try {
-      await api(`/conta/submissoes/${id}/notas`, { method: "POST", json: { ...sel, comentario } });
+      await api(`/conta/submissoes/${id}/notas`, { method: "POST", json: { ...sel, tipo, comentario, sugestao: tipo === "troca" ? sugestao : "" } });
       window.getSelection()?.removeAllRanges();
       fechar();
       aoSalvar();
@@ -184,13 +492,25 @@ function NovoGrifo({ id, sel, fechar, aoSalvar }: { id: string; sel: Selecao; fe
   }
   return (
     <form onSubmit={salvar} className="surgir fixed inset-x-3 bottom-3 z-50 mx-auto grid max-w-2xl gap-3 rounded-[1.25rem] bg-papel p-5 shadow-[0_20px_50px_-15px_rgb(0_0_0/0.35),inset_0_0_0_1px_var(--color-linha)]">
-      <p className="line-clamp-2 text-left text-sm text-terra">
-        Trecho: <mark className="grifo-nota">{sel.trecho}</mark>
-      </p>
-      <textarea className="campo" rows={3} maxLength={3000} required autoFocus placeholder="Seu comentário ou sugestão de mudança" value={comentario} onChange={(e) => setComentario(e.target.value)} />
+      <p className={subtitulo}>{tipo === "troca" ? (sel.trecho ? "Sugerir alteração" : "Sugerir inclusão") : "Novo comentário"}</p>
+      {sel.trecho && (
+        <p className="line-clamp-2 text-left text-sm text-terra">
+          Trecho: <mark className="grifo-nota">{sel.trecho}</mark>
+        </p>
+      )}
+      {tipo === "troca" && (
+        <label className="grid gap-1 text-left">
+          <span className="text-sm font-medium text-terra/80">{sel.trecho ? "Trocar por (deixe vazio para excluir o trecho)" : "Texto a incluir neste ponto"}</span>
+          <textarea className="campo" rows={2} maxLength={5000} autoFocus value={sugestao} onChange={(e) => setSugestao(e.target.value)} />
+        </label>
+      )}
+      <label className="grid gap-1 text-left">
+        {tipo === "troca" && <span className="text-sm font-medium text-terra/80">Comentário (opcional)</span>}
+        <textarea className="campo" rows={tipo === "troca" ? 2 : 3} maxLength={3000} required={tipo === "comentario"} autoFocus={tipo === "comentario"} placeholder="Seu comentário" value={comentario} onChange={(e) => setComentario(e.target.value)} />
+      </label>
       <div className="flex flex-wrap gap-3">
         <button type="submit" className="btn btn-lima">
-          Grifar e comentar
+          {tipo === "troca" ? "Sugerir" : "Comentar"}
         </button>
         <button type="button" className="btn btn-ghost" onClick={fechar}>
           Cancelar
@@ -198,34 +518,6 @@ function NovoGrifo({ id, sel, fechar, aoSalvar }: { id: string; sel: Selecao; fe
       </div>
       {erro && <p className="text-[#b3402e]">{erro}</p>}
     </form>
-  );
-}
-
-function Comentarios({ texto: t, podeApagar, aoMudar }: { texto: Texto; podeApagar: boolean; aoMudar: () => void }) {
-  const apagar = async (n: string) => {
-    await api(`/conta/submissoes/${t.id}/notas/${n}`, { method: "DELETE" });
-    aoMudar();
-  };
-  return (
-    <section className="mt-12">
-      <h2 className={subtitulo}>Comentários ({t.notas.length})</h2>
-      <ol className="mt-4 grid gap-4">
-        {t.notas.map((n, i) => (
-          <li key={n.id} className="rounded-[1rem] border border-linha p-4 text-left">
-            <p className="text-sm text-terra">
-              {i + 1}. <mark className="grifo-nota">{n.trecho.length > 160 ? `${n.trecho.slice(0, 160)}…` : n.trecho}</mark>
-            </p>
-            <p className="mt-2 whitespace-pre-line text-terra-escura">{n.comentario}</p>
-            <p className="mt-1 text-xs text-terra/70">{n.autor}</p>
-            {podeApagar && (
-              <button type="button" className="mt-2 text-sm text-[#b3402e] underline" onClick={() => apagar(n.id)}>
-                Apagar comentário
-              </button>
-            )}
-          </li>
-        ))}
-      </ol>
-    </section>
   );
 }
 
