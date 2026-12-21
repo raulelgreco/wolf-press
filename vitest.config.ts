@@ -12,6 +12,7 @@ export default defineConfig(async () => ({
           TEST_MIGRATIONS: [...(await readD1Migrations("./migrations")), ...(await readD1Migrations("./test/semente"))],
           TEST_SO_MIGRACOES: await readD1Migrations("./migrations"),
           ADMIN_EMAIL: "admin@teste.dev",
+          SITE_URL: "https://exemplo.com.br",
           ADMIN_PASSWORD_HASH: TEST_HASH,
           KEK: "A".repeat(43) + "=",
           LOCAL_DEV: "0", // testes simulam o site no ar (cadeado, HSTS)

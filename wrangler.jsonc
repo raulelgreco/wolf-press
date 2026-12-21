@@ -18,12 +18,12 @@
     "run_worker_first": ["/*", "!/favicon.svg"],
   },
   "vars": {
-    // E-mail do login do painel. A senha fica no segredo ADMIN_PASSWORD_HASH (pnpm senha).
-    "ADMIN_EMAIL": "admin@exemplo.com.br",
+    // Antigo: e-mail do administrador antes do assistente /instalar (hoje o administrador mora na tabela users).
+    "ADMIN_EMAIL": "",
     // Origens extras aceitas em gravações (o próprio domínio do site já é aceito). Para testes locais, fica no .dev.vars.
     "ALLOWED_ORIGINS": "",
-    // Endereço oficial: usado no link canônico, no sitemap e nas prévias de compartilhamento.
-    "SITE_URL": "https://exemplo.com.br",
+    // Endereço oficial (ex.: https://seusite.com.br): link canônico, sitemap e prévias. Vazio = o endereço de acesso.
+    "SITE_URL": "",
     // Aviso de contato por e-mail (TLS na porta 465). A senha fica no segredo SMTP_PASS.
     "SMTP_HOST": "",
     "SMTP_USER": "",

@@ -117,6 +117,17 @@ O que é de um site só (um mascote desenhado, a arte de uma página, nomes pró
 
 ## Instalar um site novo na Cloudflare
 
+[![Implantar na Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/raulelgreco/wolf-press)
+
+**O jeito mais fácil, sem Terminal:** clique no botão acima, entre na sua conta da Cloudflare (e do GitHub) e escolha o nome do site. Ele cria uma cópia do Wolf Press no seu GitHub, o banco, o espaço de imagens e a publicação automática. Nos segredos, digite:
+
+- **KEK:** uma frase longa e aleatória (32 caracteres ou mais); não precisa decorar.
+- **CODIGO_INSTALACAO:** um código que você inventa e guarda até terminar a instalação.
+
+Quando terminar, abra o endereço do site, vá para `/instalar`, digite o código e siga os cinco passos.
+
+**Pelo Terminal (para quem prefere):**
+
 1. Faça uma cópia do Wolf Press numa pasta só para o site: `git clone https://github.com/raulelgreco/wolf-press.git meu-site && cd meu-site && pnpm install`.
 2. Entre na sua conta da Cloudflare: `npx wrangler login`.
 3. Rode `pnpm instalar "Nome do site"` (com domínio próprio: `--dominio https://seusite.com.br`; para só ver os passos: `--simular`).

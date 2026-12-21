@@ -6,9 +6,21 @@
 import { b64url as b64u, deB64url as fromB64 } from "./b64";
 const enc = new TextEncoder();
 
-export async function importKek(base64: string | undefined): Promise<CryptoKey> {
-  const raw = base64 ? fromB64(base64) : new Uint8Array();
-  if (raw.length !== 32) throw new Error("KEK ausente ou inválida (precisa de 32 bytes em base64)");
+/**
+ * KEK: 32 bytes em base64 (formato dos instaladores) ou uma frase de 32+ caracteres (digitada no botão
+ * "Implantar na Cloudflare"), que vira 32 bytes pelo SHA-256. Frase curta é recusada.
+ */
+export async function importKek(valor: string | undefined): Promise<CryptoKey> {
+  let raw = new Uint8Array();
+  try {
+    raw = valor ? fromB64(valor) : raw;
+  } catch {
+    raw = new Uint8Array();
+  }
+  if (raw.length !== 32) {
+    if (!valor || valor.length < 32) throw new Error("KEK ausente ou inválida (32 bytes em base64 ou uma frase de 32 caracteres ou mais)");
+    raw = new Uint8Array(await crypto.subtle.digest("SHA-256", enc.encode(valor)));
+  }
   return crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"]);
 }
 

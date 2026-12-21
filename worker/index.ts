@@ -315,18 +315,21 @@ app.post("/contact", async (c) => {
   await avisarPorEmail(
     c,
     `[${NOME_ASSUNTO[data.subject]}] ${data.name} pelo site`,
-    `Assunto: ${NOME_ASSUNTO[data.subject]}\nNome: ${data.name}\nE-mail: ${data.email}\n\n${data.body}\n\n— Enviado pelo formulário de ${c.env.SITE_URL}/contato`,
+    `Assunto: ${NOME_ASSUNTO[data.subject]}\nNome: ${data.name}\nE-mail: ${data.email}\n\n${data.body}\n\n— Enviado pelo formulário de ${enderecoDoSite(c)}/contato`,
     data.email,
   );
   return c.json({ ok: true }, 201);
 });
+
+/** Endereço oficial do site; vazio (site do botão "Implantar"), vale o endereço por onde chegou o pedido. */
+const enderecoDoSite = (c: Ctx) => c.env.SITE_URL || new URL(c.req.url).origin;
 
 /** Aviso por e-mail depois da resposta (só com senha SMTP); se falhar, a mensagem já está salva no painel. */
 async function avisarPorEmail(c: Ctx, assunto: string, texto: string, responderPara: string) {
   const env = c.env;
   const smtp = dadosSmtp(env, (await lerConfig(env.DB)).email);
   if (!smtp.pass) return;
-  const dominio = new URL(env.SITE_URL).hostname;
+  const dominio = new URL(enderecoDoSite(c)).hostname;
   c.executionCtx.waitUntil(
     enviarSmtp({
       host: smtp.host,
@@ -358,7 +361,7 @@ app.post("/formularios/:slug", async (c) => {
   await db.prepare("INSERT INTO messages (id, name, email, subject, body, created_at) VALUES (?, ?, ?, 'formulario', ?, ?)")
     .bind(crypto.randomUUID(), r.nome || pg.title, r.email, texto, now())
     .run();
-  await avisarPorEmail(c, `[${pg.title}] resposta pelo site`, `${texto}\n\n— Enviado pelo formulário de ${c.env.SITE_URL}/${c.req.param("slug")}`, r.email);
+  await avisarPorEmail(c, `[${pg.title}] resposta pelo site`, `${texto}\n\n— Enviado pelo formulário de ${enderecoDoSite(c)}/${c.req.param("slug")}`, r.email);
   return c.json({ ok: true }, 201);
 });
 
