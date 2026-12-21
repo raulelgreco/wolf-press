@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Form, Link, NavLink, useLocation, useRouteLoaderData } from "react-router";
-import type { Site, SiteData } from "../api";
+import { Form, Link, NavLink, useLocation, useNavigate, useRouteLoaderData } from "react-router";
+import { api, qLang, type Post, type Site, type SiteData } from "../api";
 import { Logo } from "./marca";
 import { Redes } from "./redes";
 import { comLang, LANGS, NOME_LANG, semLang, useCaminhoBase, useT } from "../i18n";
@@ -125,26 +125,106 @@ function Pilula() {
   );
 }
 
+type Sugestao = { title: string; url: string };
+
+/** Caixa de busca com sugestões enquanto digita (a partir de 2 letras): matérias, páginas e itens. Enter sem escolher abre a página de resultados. */
 export function Busca({ className = "", autoFocus = false }: { className?: string; autoFocus?: boolean }) {
-  const { t, to } = useT();
+  const { t, to, lang } = useT();
+  const navigate = useNavigate();
+  const { pathname, search } = useLocation();
+  const id = autoFocus ? "busca-folha" : "busca-topo";
+  const [q, setQ] = useState("");
+  const [sugestoes, setSugestoes] = useState<Sugestao[]>([]);
+  const [aberto, setAberto] = useState(false);
+  const [marcado, setMarcado] = useState(-1);
+  useEffect(() => setAberto(false), [pathname, search]);
+  useEffect(() => {
+    const termo = q.trim();
+    if (termo.length < 2) return setSugestoes([]);
+    const pare = new AbortController();
+    const espera = setTimeout(async () => {
+      try {
+        const e = encodeURIComponent(termo);
+        const [p, b] = await Promise.all([
+          api<{ posts: Post[] }>(`/posts?limit=4&q=${e}${qLang(lang, "&")}`, { signal: pare.signal }),
+          api<{ paginas: Sugestao[]; itens: Sugestao[] }>(`/busca?q=${e}`, { signal: pare.signal }),
+        ]);
+        setSugestoes([...p.posts.map((x) => ({ title: x.title, url: `/materias/${x.slug}` })), ...b.paginas, ...b.itens].slice(0, 8));
+        setMarcado(-1);
+      } catch {
+        /* busca cancelada (nova letra) ou servidor fora: fica sem sugestões */
+      }
+    }, 200);
+    return () => {
+      clearTimeout(espera);
+      pare.abort();
+    };
+  }, [q, lang]);
+  const mostrar = aberto && sugestoes.length > 0;
+  const teclas = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Escape") return setAberto(false);
+    if (!sugestoes.length || (e.key !== "ArrowDown" && e.key !== "ArrowUp" && e.key !== "Enter")) return;
+    if (e.key === "Enter") {
+      const s = mostrar ? sugestoes[marcado] : undefined;
+      if (s) {
+        e.preventDefault();
+        navigate(to(s.url));
+      }
+      return;
+    }
+    e.preventDefault();
+    setAberto(true);
+    const n = sugestoes.length;
+    setMarcado((m) => (e.key === "ArrowDown" ? (m + 1) % n : (m - 1 + n) % n));
+  };
   return (
     <Form action={to("/busca")} role="search" className={`relative ${className}`}>
-      <label className="sr-only" htmlFor={autoFocus ? "busca-folha" : "busca-topo"}>
+      <label className="sr-only" htmlFor={id}>
         {t.buscar}
       </label>
       <input
-        id={autoFocus ? "busca-folha" : "busca-topo"}
+        id={id}
         name="q"
         type="search"
         enterKeyHint="search"
         placeholder={t.buscar}
         maxLength={80}
+        autoComplete="off"
+        role="combobox"
+        aria-autocomplete="list"
+        aria-expanded={mostrar}
+        aria-controls={`${id}-lista`}
+        aria-activedescendant={mostrar && marcado >= 0 ? `${id}-${marcado}` : undefined}
+        value={q}
+        onChange={(e) => {
+          setQ(e.target.value);
+          setAberto(true);
+        }}
+        onFocus={() => setAberto(true)}
+        onBlur={() => setAberto(false)}
+        onKeyDown={teclas}
         className="h-10 w-full rounded-full bg-white pl-10 pr-4 text-[16px] text-terra-escura shadow-[inset_0_0_0_1px_var(--color-linha)] outline-none transition-shadow focus:shadow-[inset_0_0_0_1.5px_var(--color-mar),0_0_0_4px_rgb(65_142_142/0.18)]"
       />
       <svg aria-hidden viewBox="0 0 24 24" className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-terra/70">
         <circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" strokeWidth="2" />
         <path d="m20 20-3.5-3.5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
       </svg>
+      <ul
+        id={`${id}-lista`}
+        role="listbox"
+        hidden={!mostrar}
+        // Clicar na lista não pode tirar o foco da caixa antes do clique chegar ao link.
+        onMouseDown={(e) => e.preventDefault()}
+        className="absolute inset-x-0 top-full z-50 mt-2 overflow-hidden rounded-2xl bg-white py-1 text-left shadow-[0_0_0_1px_var(--color-linha),0_12px_32px_rgb(0_0_0/0.12)]"
+      >
+        {sugestoes.map((s, i) => (
+          <li key={s.url + i} id={`${id}-${i}`} role="option" aria-selected={i === marcado}>
+            <Link to={to(s.url)} tabIndex={-1} onMouseEnter={() => setMarcado(i)} className={`block truncate px-4 py-2 text-[15px] text-terra-escura ${i === marcado ? "bg-creme" : ""}`}>
+              {s.title}
+            </Link>
+          </li>
+        ))}
+      </ul>
     </Form>
   );
 }
