@@ -7,7 +7,7 @@
 import { z } from "zod";
 
 /** Chaves públicas (Ed25519, 32 bytes em base64) que assinam as versões. Preenchida por `pnpm chave-assinatura`. */
-export const CHAVES_PUBLICAS: string[] = [];
+export const CHAVES_PUBLICAS: string[] = ["Npjz7vvYr9sqoOxla26rB99Id2Whn1o78TdRL/WukCQ="];
 
 export type VersaoAssinada = { conteudo: string; assinatura: string };
 
