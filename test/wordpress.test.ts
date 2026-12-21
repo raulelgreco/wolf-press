@@ -95,7 +95,7 @@ describe("enviar tema do WordPress pelo painel", () => {
     const login = await SELF.fetch("https://site.test/api/auth/login", {
       method: "POST",
       headers: { "content-type": "application/json", origin: "https://site.test", "cf-connecting-ip": "1.1.3.1" },
-      body: JSON.stringify({ email: "raul@teste.dev", password: "senha-de-teste-123" }),
+      body: JSON.stringify({ email: "admin@teste.dev", password: "senha-de-teste-123" }),
     });
     const cookie = (login.headers.get("set-cookie") ?? "").split(";")[0]!;
     const corpo = zipSync({ "tt4/theme.json": json(TT4), "tt4/style.css": STYLE, "tt4/screenshot.png": PNG, "tt4/assets/images/fundo.png": PNG, "tt4/templates/index.html": strToU8("<!-- wp:x /-->") });

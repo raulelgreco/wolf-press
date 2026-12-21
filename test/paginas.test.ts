@@ -9,12 +9,12 @@ export const api = (path: string, init: RequestInit = {}) =>
     headers: { "content-type": "application/json", origin: ORIGIN, "cf-connecting-ip": "3.3.3.3", ...init.headers },
   });
 export async function login() {
-  const r = await api("/auth/login", { method: "POST", body: JSON.stringify({ email: "raul@teste.dev", password: "senha-de-teste-123" }) });
+  const r = await api("/auth/login", { method: "POST", body: JSON.stringify({ email: "admin@teste.dev", password: "senha-de-teste-123" }) });
   expect(r.status).toBe(200);
   return (r.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
 }
 
-describe("migração das páginas", () => {
+describe("páginas do site de exemplo (semente dos testes)", () => {
   it("cria as 8 páginas do site, liga os itens e guarda o redirecionamento antigo", async () => {
     const { results } = await env.DB.prepare("SELECT slug, tipo, modelo, title FROM paginas ORDER BY slug").all<Record<string, string>>();
     expect(results.map((r) => [r.slug, r.tipo, r.modelo])).toEqual([
@@ -27,7 +27,7 @@ describe("migração das páginas", () => {
       ["publicacoes", "publicacoes", "agrupada"],
       ["sobre", "texto", "sobre"],
     ]);
-    expect(results.find((r) => r.slug === "noticias")?.title).toBe("Reflexões");
+    expect(results.find((r) => r.slug === "noticias")?.title).toBe("Notícias");
     expect(results.find((r) => r.slug === "atuacao")?.title).toBe("Áreas de atuação");
     const sem = await env.DB.prepare("SELECT count(*) AS n FROM items WHERE pagina_id IS NULL").first<{ n: number }>();
     expect(sem?.n).toBe(0);
@@ -36,7 +36,7 @@ describe("migração das páginas", () => {
     await env.DB.prepare("INSERT INTO translations (kind, ref, lang, data, updated_at) VALUES ('pagina', 'r', 'en', '{}', 'x')").run();
     await env.DB.prepare("INSERT INTO items (id, kind, pagina_id, title, created_at, updated_at) VALUES ('i-novo', 'qualquer', 'p', 'x', 'x', 'x')").run();
     const en = await env.DB.prepare("SELECT t.data FROM translations t JOIN paginas p ON p.id = t.ref WHERE t.kind = 'pagina' AND p.slug = 'noticias' AND t.lang = 'en'").first<{ data: string }>();
-    expect(JSON.parse(en!.data).title).toBe("Reflections");
+    expect(JSON.parse(en!.data).title).toBe("News");
   });
 });
 

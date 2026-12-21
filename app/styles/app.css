@@ -995,7 +995,7 @@
   }
 }
 
-/* ---------- Wolf Press: o lobo repórter do painel (separado do lobinho do site) ---------- */
+/* ---------- Wolf Press: o lobo repórter do painel (separado do mascote do site) ---------- */
 .wolf-respira {
   transform-origin: 50% 85%;
   animation: wolf-respira 5s ease-in-out infinite;

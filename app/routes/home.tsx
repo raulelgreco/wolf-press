@@ -26,7 +26,7 @@ export async function clientLoader({ request }: Route.ClientLoaderArgs): Promise
 export const meta = ({ matches }: { matches: readonly unknown[] }) => {
   type M = { data?: { site?: { name: string; tagline: string } }; loaderData?: { site?: { name: string; tagline: string } } } | undefined;
   const s = (matches as M[]).map((m) => m?.loaderData ?? m?.data).find((d) => d?.site)?.site;
-  return [{ title: s ? (s.tagline ? `${s.name} — ${s.tagline}` : s.name) : "raul.el.grecø" }];
+  return [{ title: s ? (s.tagline ? `${s.name} — ${s.tagline}` : s.name) : "Wolf Press" }];
 };
 
 const curta = { day: "numeric", month: "short", year: "numeric" } as const;

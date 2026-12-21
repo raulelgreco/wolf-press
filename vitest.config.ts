@@ -37,12 +37,15 @@ export default defineConfig(async () => ({
       wrangler: { configPath: "./wrangler.jsonc" },
       miniflare: {
         bindings: {
-          TEST_MIGRATIONS: await readD1Migrations("./migrations"),
-          ADMIN_EMAIL: "raul@teste.dev",
+          // As migrações e, por cima, a semente dos testes (um site de exemplo); DB_VAZIO recebe só as migrações.
+          TEST_MIGRATIONS: [...(await readD1Migrations("./migrations")), ...(await readD1Migrations("./test/semente"))],
+          TEST_SO_MIGRACOES: await readD1Migrations("./migrations"),
+          ADMIN_EMAIL: "admin@teste.dev",
           ADMIN_PASSWORD_HASH: TEST_HASH,
           KEK: "A".repeat(43) + "=",
           LOCAL_DEV: "0", // testes simulam o site no ar (cadeado, HSTS)
         },
+        d1Databases: ["DB_VAZIO"],
         // Fontsource e jsDelivr falsos: os testes nunca saem para a internet.
         outboundService: (req: Request) => falsoFontsource(req),
       },

@@ -118,7 +118,7 @@ export default function Publico() {
         <Outlet />
       </main>
       <footer className="relative mt-40 bg-terra text-creme">
-        {/* O lobinho sentado na borda do rodapé, olhando para quem chegou ao fim da página. */}
+        {/* O mascote sentado na borda do rodapé, olhando para quem chegou ao fim da página. */}
         <Mascote size={120} className="absolute -top-[136px] right-[clamp(1.25rem,6vw,6rem)]" />
         <div className="container-site grid gap-10 pt-14 pb-10">
           <div>

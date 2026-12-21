@@ -68,7 +68,7 @@ O **Wolf Press** é um sistema para criar e cuidar de sites de conteúdo (blogs,
 
 ## Começar agora
 
-> **Fase atual: pré-lançamento.** O Wolf Press nasceu como o sistema de um site real e está sendo separado dele. Por isso, uma instalação nova ainda traz o conteúdo de demonstração desse primeiro site, e a instalação ainda é feita por comandos. O instalador com assistente está a caminho (veja o [caminho do projeto](#caminho-do-projeto)).
+> **Fase atual: pré-lançamento.** Uma instalação nova nasce vazia e neutra; para ver o sistema funcionando, carregue o conteúdo de demonstração pelo painel (veja abaixo). A instalação ainda é feita por comandos; o instalador com assistente está a caminho (veja o [caminho do projeto](#caminho-do-projeto)).
 
 Você precisa de [Node.js](https://nodejs.org) 22 ou mais novo, do [pnpm](https://pnpm.io) e de uma conta gratuita na [Cloudflare](https://dash.cloudflare.com/sign-up).
 
@@ -102,6 +102,16 @@ Antes, troque no `wrangler.jsonc` o `ADMIN_EMAIL`, o `SITE_URL` e, se quiser avi
 ### Tradução automática
 
 No painel, em **Configurações → IA e tradução**, cadastre uma chave de IA (Anthropic, OpenAI, Gemini, Groq, NVIDIA ou Z.ai). A cada matéria salva, as traduções são refeitas em segundo plano; o que falhar é tentado de novo a cada 10 minutos.
+
+### Conteúdo de demonstração
+
+Num site novo, entre no painel e abra **Ferramentas → Demonstração**. Um clique carrega o site "Wolf Press Demo": nove matérias com categorias, notícias, portfólio, loja, perguntas frequentes, sobre e contato, com menus e imagens próprias (feitas para o projeto, livres para usar). Depois é só editar ou apagar o que quiser.
+
+A demonstração só entra num site **vazio**: se já houver matérias, páginas ou itens, ela se recusa a carregar, para nunca misturar com o seu conteúdo.
+
+### Peças próprias de um site (extensões)
+
+O que é de um site só (um mascote desenhado, a arte de uma página, nomes próprios para as seções) fica numa pasta `extensoes/<nome>/`, fora do núcleo. O arquivo `extensoes/<nome>/index.tsx` exporta o que a extensão traz (veja o tipo `Extensao` em `app/extensoes.ts`): emblema e mascote embutidos, arte do cartão do Sobre e textos que trocam os do sistema em cada idioma. Sem nenhuma extensão, o Wolf Press funciona com os textos neutros dele. As atualizações trocam o núcleo e preservam a pasta `extensoes/`.
 
 ## Temas
 
@@ -142,7 +152,7 @@ O zip pode trazer também `previa.jpg` e `fundo.jpg` (ou `.png`, `.webp`, `.avif
 - [x] Equipe, serviços, planos e preços, perguntas frequentes, depoimentos, eventos, cursos, linha do tempo, institucional e clientes
 - [x] Vídeos (YouTube e Vimeo), podcast, links, vagas, cardápio, glossário, documentos, unidades, página de apresentação e formulário próprio
 - [x] **Temas de aparência**: enviar, pré-visualizar e ativar, e importar cores e fontes de temas de blocos do WordPress; mais de 1.900 fontes do Google, copiadas para o próprio site
-- [ ] Núcleo separado do conteúdo de demonstração
+- [x] **Núcleo separado do conteúdo**: site novo nasce vazio, demonstração pelo painel e extensões para as peças próprias de cada site
 - [ ] Instalação em hospedagem com **Node.js** (como o "Setup Node.js App" do cPanel)
 - [ ] **Assistente de instalação** no navegador e botão "Implantar na Cloudflare"
 - [ ] **Versões e atualização pelo painel**, com pacotes assinados, cópia de segurança e volta automática

@@ -4,23 +4,18 @@ import { Markdown } from "../markdown";
 import { useT } from "../i18n";
 import { Titulo } from "../components/titulo";
 import { Mascote } from "../components/identidade";
-import { Arquimedes } from "../components/arquimedes";
+import { EXT } from "../extensoes";
 import { reduzMovimento } from "../components/reveal";
 import { useSite } from "../routes/publico";
 
 
-/** Cartão verde com o lobinho (compasso na pata) e Arquimedes desenhando no chão. Texto vem do Sobre, entre [[lobo]] e [[/lobo]]. */
+/** Cartão verde com o mascote (compasso na pata) e a arte da extensão do site, se houver. Texto vem do Sobre, entre [[lobo]] e [[/lobo]]. */
 function CartaoLobo({ texto }: { texto: string }) {
   return (
     <div className="cartao-lobo mt-12 grid items-center gap-8 overflow-hidden rounded-[2rem] p-7 sm:p-10 md:grid-cols-[1fr_auto]">
       <Markdown source={texto} className="prosa cartao-lobo-texto" />
       <div aria-hidden className="relative mx-auto flex items-end gap-1">
-        <Arquimedes size={140} />
-        <svg viewBox="0 0 120 40" className="cartao-lobo-chao absolute bottom-1 left-[34%] w-[34%]">
-          <circle cx="40" cy="22" r="14" pathLength="100" />
-          <path d="M70 34l18-26 18 26z" pathLength="100" />
-        </svg>
-        <Mascote size={150} pose="compasso" />
+        {EXT.ArteCartaoSobre ? <EXT.ArteCartaoSobre mascote={<Mascote size={150} pose="compasso" />} /> : <Mascote size={150} pose="compasso" />}
       </div>
     </div>
   );
@@ -123,7 +118,7 @@ export default function Sobre({ pagina }: PropsModelo) {
           {sobre.photo && (
             <figure className="revelar lg:col-span-4" style={{ ["--d" as string]: "250ms" }}>
               <img src={mediaUrl(sobre.photo)} alt={t.fotoDe(site.name)} className="aspect-[4/5] w-full rounded-[1.75rem] object-cover" />
-              <figcaption className="mt-3 text-center font-[family-name:var(--font-marca)] text-2xl font-bold tracking-tight text-terra-escura">Raul El Greco</figcaption>
+              <figcaption className="mt-3 text-center font-[family-name:var(--font-marca)] text-2xl font-bold tracking-tight text-terra-escura">{t.legendaFotoSobre || site.name}</figcaption>
             </figure>
           )}
         </section>

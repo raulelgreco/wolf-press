@@ -15,7 +15,7 @@ export const MENU: ItemMenu[] = [
   { id: "paginas", icone: "paragrafo", rotulo: "paginas", subs: [{ rotulo: "todasPaginas" }, { sub: "nova", rotulo: "novaPagina" }] },
   { id: "mensagens", icone: "envelope", rotulo: "mensagens", bolha: "naoLidas" },
   { id: "aparencia", icone: "pincel", rotulo: "aparencia", subs: [{ sub: "temas", rotulo: "temas" }, { sub: "personalizar", rotulo: "personalizar" }, { sub: "menus", rotulo: "menus" }, { sub: "rodape", rotulo: "rodape" }] },
-  { id: "ferramentas", icone: "ferramenta", rotulo: "ferramentas", subs: [{ sub: "lixeira", rotulo: "lixeira" }] },
+  { id: "ferramentas", icone: "ferramenta", rotulo: "ferramentas", subs: [{ sub: "lixeira", rotulo: "lixeira" }, { sub: "demonstracao", rotulo: "demonstracao" }] },
   { id: "usuarios", icone: "pessoa", rotulo: "usuarios", subs: [{ sub: "perfil", rotulo: "seuPerfil" }, { sub: "autores", rotulo: "autores" }] },
   {
     id: "configuracoes",
@@ -39,7 +39,7 @@ const SUBS: Record<TelaId, readonly string[]> = {
   itens: [],
   mensagens: [""],
   aparencia: ["personalizar", "temas", "menus", "rodape"],
-  ferramentas: ["lixeira"],
+  ferramentas: ["lixeira", "demonstracao"],
   usuarios: ["perfil", "autores"],
   configuracoes: ["geral", "idiomas", "email", "ia"],
 };

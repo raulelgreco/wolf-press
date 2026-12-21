@@ -70,6 +70,6 @@ CREATE TABLE media (
 );
 
 INSERT INTO pages (key, data, updated_at) VALUES
-  ('site', '{"name":"raul.el.grecø","tagline":"Professor e pesquisador","intro":"Filosofia, ciência e tecnologia para entender o nosso tempo. Escrevo sobre inteligência artificial, educação e as perguntas antigas que voltam com força quando as máquinas começam a pensar com a gente.","email":"","links":[]}', '2026-12-01T00:00:00.000Z'),
+  ('site', '{"name":"Meu site","tagline":"","intro":"","email":"","links":[]}', '2026-12-01T00:00:00.000Z'),
   ('sobre', '{"title":"Sobre","lead":"","body":"Escreva aqui a sua apresentação pelo painel.","photo":null}', '2026-12-01T00:00:00.000Z'),
-  ('contato', '{"title":"Contato","body":"Para convites de palestras, parcerias de pesquisa ou uma conversa, escreva pelo formulário."}', '2026-12-01T00:00:00.000Z');
+  ('contato', '{"title":"Contato","body":"Escreva pelo formulário."}', '2026-12-01T00:00:00.000Z');

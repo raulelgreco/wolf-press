@@ -1,4 +1,5 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { EXT } from "../../extensoes";
 import { api, mediaUrl, type Config } from "../../api";
 import logoAgenzia from "../../assets/agenzia-italia.svg?url";
 import { Campo, CampoImagem, msgErro, useAviso } from "../../components/admin-ui";
@@ -195,7 +196,7 @@ function Secao({ titulo, children }: { titulo: string; children: ReactNode }) {
   );
 }
 
-/** Lobo (o desenho do site), imagem da Mídia ou nada. "Imagem" sem imagem escolhida vale como nada. */
+/** Lobo (o desenho da extensão do site, só se houver), imagem da Mídia ou nada. "Imagem" sem imagem escolhida vale como nada. */
 function Escolha({ rotulo, dica, valor, onChange }: { rotulo: string; dica: string; valor: string; onChange: (v: string) => void }) {
   const { t } = useT();
   const [tipo, setTipo] = useState<"lobo" | "imagem" | "nenhum">(valor === "lobo" || valor === "nenhum" ? valor : "imagem");
@@ -205,7 +206,7 @@ function Escolha({ rotulo, dica, valor, onChange }: { rotulo: string; dica: stri
       <legend className="mb-1 text-sm font-medium text-terra-escura">{rotulo}</legend>
       <p className="-mt-1 text-xs text-terra/75">{dica}</p>
       <div className="flex flex-wrap gap-x-5 gap-y-2 text-sm">
-        {(["lobo", "imagem", "nenhum"] as const).map((op) => (
+        {(EXT.Lobo || valor === "lobo" ? (["lobo", "imagem", "nenhum"] as const) : (["imagem", "nenhum"] as const)).map((op) => (
           <label key={op} className="flex items-center gap-2">
             <input
               type="radio"

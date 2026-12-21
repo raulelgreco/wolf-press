@@ -21,6 +21,7 @@ import { amostraDaFonte, catalogo, ErroFonte, fontesInstaladas, instalarFonte } 
 import { abrirZip, ErroTema, fontesParaTema, lerZipTema, MAX_ZIP, resolverFontes, zipDoTema, type TemaJson } from "./temas";
 import { temaDoWordPress, type Relatorio } from "./wordpress";
 import { sessaoValida, SESSION, sha256 } from "./sessao";
+import { carregarDemo, siteVazio } from "./demo";
 
 type AppEnv = { Bindings: Env };
 type Ctx = Context<AppEnv>;
@@ -1256,6 +1257,14 @@ app.post("/admin/ai/run", async (c) => {
   await resumosPendentes(c.env, 3);
   const feitas = await rodarPendentes(c.env, 4);
   return c.json({ feitas, pendentes: (await pendentes(c.env.DB, 1000)).length });
+});
+
+// ---------- conteúdo de demonstração (só num site novo e vazio) ----------
+app.get("/admin/demo", async (c) => c.json({ vazio: await siteVazio(c.env.DB) }));
+app.post("/admin/demo", async (c) => {
+  if (!(await siteVazio(c.env.DB))) return fail(c, 409, "O site já tem conteúdo: a demonstração só entra num site novo e vazio");
+  await carregarDemo(c.env);
+  return c.json({ ok: true });
 });
 
 app.notFound((c) => fail(c, 404, "Endereço não encontrado"));

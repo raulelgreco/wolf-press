@@ -3,7 +3,7 @@ import { createContext, useContext, useState, type CSSProperties } from "react";
 import { useRouteLoaderData } from "react-router";
 import { mediaUrl, type SiteData } from "../api";
 import { CONFIG_PADRAO } from "../config-padrao";
-import { Lobo, LoboInteiro } from "./lobo";
+import { EXT } from "../extensoes";
 
 type Aparencia = SiteData["config"]["aparencia"];
 /** No painel não há o carregador do site: o painel entrega a aparência por aqui (null enquanto carrega). */
@@ -42,13 +42,13 @@ export function ImagemMidia({ id, alt, className, style, onFalha }: { id: string
 export function Emblema({ size = 72, className = "" }: { size?: number; className?: string }) {
   const a = useAparencia();
   if (a.emblema === "nenhum") return null;
-  if (a.emblema === "lobo") return <Lobo emblema size={size} className={className} />;
+  if (a.emblema === "lobo") return EXT.Lobo ? <EXT.Lobo emblema size={size} className={className} /> : null;
   return <ImagemMidia id={a.emblema} alt="" className={`object-contain ${className}`} style={{ width: size, height: size }} />;
 }
 
 export function Mascote({ size = 140, pose = "sentado", className = "" }: { size?: number; pose?: "sentado" | "acena" | "compasso"; className?: string }) {
   const a = useAparencia();
   if (a.mascote === "nenhum") return null;
-  if (a.mascote === "lobo") return <LoboInteiro size={size} pose={pose} className={className} />;
+  if (a.mascote === "lobo") return EXT.LoboInteiro ? <EXT.LoboInteiro size={size} pose={pose} className={className} /> : null;
   return <ImagemMidia id={a.mascote} alt="" className={`object-contain ${className}`} style={{ width: size, height: (size * 200) / 160 }} />;
 }

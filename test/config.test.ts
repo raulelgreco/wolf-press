@@ -11,7 +11,7 @@ const api = (path: string, init: RequestInit = {}) =>
     headers: { "content-type": "application/json", origin: ORIGIN, "cf-connecting-ip": "1.1.1.2", ...init.headers },
   });
 async function login() {
-  const r = await api("/auth/login", { method: "POST", body: JSON.stringify({ email: "raul@teste.dev", password: "senha-de-teste-123" }) });
+  const r = await api("/auth/login", { method: "POST", body: JSON.stringify({ email: "admin@teste.dev", password: "senha-de-teste-123" }) });
   expect(r.status).toBe(200);
   return (r.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
 }

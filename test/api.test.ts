@@ -14,7 +14,7 @@ const api = (path: string, init: RequestInit = {}) =>
 async function login() {
   const r = await api("/auth/login", {
     method: "POST",
-    body: JSON.stringify({ email: "raul@teste.dev", password: "senha-de-teste-123" }),
+    body: JSON.stringify({ email: "admin@teste.dev", password: "senha-de-teste-123" }),
   });
   expect(r.status).toBe(200);
   return (r.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
@@ -22,7 +22,7 @@ async function login() {
 
 describe("painel", () => {
   it("recusa senha errada e área do painel sem sessão", async () => {
-    const r = await api("/auth/login", { method: "POST", body: JSON.stringify({ email: "raul@teste.dev", password: "x" }) });
+    const r = await api("/auth/login", { method: "POST", body: JSON.stringify({ email: "admin@teste.dev", password: "x" }) });
     expect(r.status).toBe(401);
     expect((await api("/admin/posts")).status).toBe(401);
   });
@@ -114,7 +114,7 @@ describe("painel", () => {
   it("auth/me: e-mail só para quem está logado", async () => {
     expect(await (await api("/auth/me")).json()).toEqual({ admin: false });
     const cookie = await login();
-    expect(await (await api("/auth/me", { headers: { cookie } })).json()).toEqual({ admin: true, email: "raul@teste.dev" });
+    expect(await (await api("/auth/me", { headers: { cookie } })).json()).toEqual({ admin: true, email: "admin@teste.dev" });
   });
 
   it("edição rápida: trocar só o título mantém a matéria agendada", async () => {
@@ -221,7 +221,7 @@ describe("autores", () => {
     const cookie = await login();
     expect((await mkPost(cookie, "sem-autor")).status).toBe(201);
     const p = (await (await api("/posts/sem-autor")).json()) as P;
-    expect(p.autor.nome).toBe("Raul el Greco");
+    expect(p.autor.nome).toBe("Redação");
   });
 
   it("autores: escolher autor e excluir volta ao padrão", async () => {
@@ -234,7 +234,7 @@ describe("autores", () => {
     const lista = (await (await api("/admin/authors", { headers: { cookie } })).json()) as { name: string; posts: number }[];
     expect(lista.find((a) => a.name === "Ana")?.posts).toBe(1);
     expect((await api(`/admin/authors/${id}`, { method: "DELETE", headers: { cookie } })).status).toBe(200);
-    expect(((await (await api("/posts/da-ana")).json()) as P).autor.nome).toBe("Raul el Greco");
+    expect(((await (await api("/posts/da-ana")).json()) as P).autor.nome).toBe("Redação");
   });
 
   it("autores: não exclui o padrão", async () => {
@@ -254,7 +254,7 @@ describe("autores", () => {
     await env.DB.prepare("DELETE FROM authors WHERE id = ?").bind(autor).run(); // como se a matéria estivesse na lixeira quando o autor saiu
     const salvar = await api(`/admin/posts/${id}`, { method: "PUT", headers: { cookie }, body: JSON.stringify({ title: "do caio", slug: "do-caio", published: true, body: "Oi", authorId: autor }) });
     expect(salvar.status).toBe(200);
-    expect(((await (await api("/posts/do-caio")).json()) as P).autor.nome).toBe("Raul el Greco");
+    expect(((await (await api("/posts/do-caio")).json()) as P).autor.nome).toBe("Redação");
   });
 
   it("autores: aceita até 12 links (os do site vêm para o autor padrão)", async () => {

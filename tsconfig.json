@@ -1,5 +1,5 @@
 {
-  "include": ["app", "worker", "test", ".react-router/types/**/*", "*.ts"],
+  "include": ["app", "worker", "test", "extensoes", ".react-router/types/**/*", "*.ts"],
   "compilerOptions": {
     "target": "ES2023",
     "module": "ESNext",

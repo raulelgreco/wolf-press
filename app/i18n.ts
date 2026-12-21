@@ -1,4 +1,5 @@
 import { useLocation } from "react-router";
+import { EXTENSOES, type Extensao } from "./extensoes";
 
 /** Idiomas do site. Português fica na raiz (/sobre); os outros têm prefixo (/en/sobre). */
 export const LANGS = ["pt", "en", "it", "es"] as const;
@@ -10,7 +11,7 @@ export const NOME_LANG: Record<Lang, string> = { pt: "Português", en: "English"
 
 const pt = {
   inicio: "Início",
-  noticias: "Reflexões",
+  noticias: "Notícias",
   acervoTexto: "Todas as matérias, da mais nova à mais antiga.",
   resumoIa: "Resumo feito por IA",
   sobre: "Sobre",
@@ -22,7 +23,7 @@ const pt = {
   buscar: "Buscar matérias",
   ultimas: "Últimas",
   destaques: "Destaques",
-  noticiasDe: (nome: string) => `Reflexões de ${nome}`,
+  noticiasDe: (nome: string) => `Notícias de ${nome}`,
   maisRecentes: "Mais recentes",
   maisLidas: "Mais lidas",
   proximas: "As próximas matérias aparecem aqui.",
@@ -31,7 +32,7 @@ const pt = {
   conhecaAutor: "Conheça o autor",
   sobreAutor: "Sobre o autor",
   emBreve: "Os primeiros textos chegam em breve.",
-  todasNoticias: "Todas as reflexões",
+  todasNoticias: "Todas as notícias",
   leiaTambem: "Leia também",
   desenvolvidoPor: "Desenvolvido por",
   curtir: "Curtir",
@@ -39,7 +40,7 @@ const pt = {
   compartilhar: "Compartilhar",
   copiarLink: "Copiar link",
   linkCopiado: "Link copiado",
-  gostou: "Gostou desta reflexão?",
+  gostou: "Gostou desta matéria?",
   escritaPor: "Escrita por",
   paginaInicial: "página inicial",
   menu: "Menu",
@@ -130,13 +131,15 @@ const pt = {
   buscaNada: (q: string) => `Nada encontrado para “${q}”. Tente outra palavra.`,
   buscaVazia: "Digite no campo de busca o que você procura.",
   fotoDe: (nome: string) => `Foto de ${nome}`,
+  /** Legenda da foto do Sobre; vazia = o nome do site. */
+  legendaFotoSobre: "",
   traducaoAviso: "Tradução automática do original em português.",
 };
 export type Dict = typeof pt;
 
 const en: Dict = {
   inicio: "Home",
-  noticias: "Reflections",
+  noticias: "News",
   acervoTexto: "Every story, from newest to oldest.",
   resumoIa: "AI-written summary",
   sobre: "About",
@@ -148,7 +151,7 @@ const en: Dict = {
   buscar: "Search articles",
   ultimas: "Latest",
   destaques: "Highlights",
-  noticiasDe: (nome) => `Reflections by ${nome}`,
+  noticiasDe: (nome) => `News from ${nome}`,
   maisRecentes: "Most recent",
   maisLidas: "Most read",
   proximas: "Upcoming articles will appear here.",
@@ -157,7 +160,7 @@ const en: Dict = {
   conhecaAutor: "Meet the author",
   sobreAutor: "About the author",
   emBreve: "The first articles are coming soon.",
-  todasNoticias: "All reflections",
+  todasNoticias: "All news",
   leiaTambem: "Read next",
   desenvolvidoPor: "Developed by",
   curtir: "Like",
@@ -256,12 +259,13 @@ const en: Dict = {
   buscaNada: (q) => `Nothing found for “${q}”. Try another word.`,
   buscaVazia: "Type what you are looking for in the search field.",
   fotoDe: (nome) => `Photo of ${nome}`,
+  legendaFotoSobre: "",
   traducaoAviso: "Automatic translation of the Portuguese original.",
 };
 
 const it: Dict = {
   inicio: "Home",
-  noticias: "Riflessioni",
+  noticias: "Notizie",
   acervoTexto: "Tutti gli articoli, dal più recente al più vecchio.",
   resumoIa: "Riassunto scritto dall'IA",
   sobre: "Chi sono",
@@ -273,7 +277,7 @@ const it: Dict = {
   buscar: "Cerca articoli",
   ultimas: "Ultime",
   destaques: "In evidenza",
-  noticiasDe: (nome) => `Riflessioni di ${nome}`,
+  noticiasDe: (nome) => `Notizie di ${nome}`,
   maisRecentes: "Più recenti",
   maisLidas: "Più lette",
   proximas: "I prossimi articoli appariranno qui.",
@@ -282,7 +286,7 @@ const it: Dict = {
   conhecaAutor: "Conosci l'autore",
   sobreAutor: "L'autore",
   emBreve: "I primi articoli arriveranno presto.",
-  todasNoticias: "Tutte le riflessioni",
+  todasNoticias: "Tutte le notizie",
   leiaTambem: "Leggi anche",
   desenvolvidoPor: "Sviluppato da",
   curtir: "Mi piace",
@@ -290,7 +294,7 @@ const it: Dict = {
   compartilhar: "Condividi",
   copiarLink: "Copia link",
   linkCopiado: "Link copiato",
-  gostou: "Ti è piaciuta questa riflessione?",
+  gostou: "Ti è piaciuto questo articolo?",
   escritaPor: "Scritto da",
   paginaInicial: "pagina iniziale",
   menu: "Menu",
@@ -381,12 +385,13 @@ const it: Dict = {
   buscaNada: (q) => `Nessun risultato per “${q}”. Prova un'altra parola.`,
   buscaVazia: "Scrivi nel campo di ricerca quello che cerchi.",
   fotoDe: (nome) => `Foto di ${nome}`,
+  legendaFotoSobre: "",
   traducaoAviso: "Traduzione automatica dell'originale in portoghese.",
 };
 
 const es: Dict = {
   inicio: "Inicio",
-  noticias: "Reflexiones",
+  noticias: "Noticias",
   acervoTexto: "Todas las notas, de la más nueva a la más antigua.",
   resumoIa: "Resumen hecho por IA",
   sobre: "Sobre mí",
@@ -398,7 +403,7 @@ const es: Dict = {
   buscar: "Buscar artículos",
   ultimas: "Últimas",
   destaques: "Destacados",
-  noticiasDe: (nome) => `Reflexiones de ${nome}`,
+  noticiasDe: (nome) => `Noticias de ${nome}`,
   maisRecentes: "Más recientes",
   maisLidas: "Más leídas",
   proximas: "Los próximos artículos aparecerán aquí.",
@@ -407,7 +412,7 @@ const es: Dict = {
   conhecaAutor: "Conoce al autor",
   sobreAutor: "Sobre el autor",
   emBreve: "Los primeros artículos llegarán pronto.",
-  todasNoticias: "Todas las reflexiones",
+  todasNoticias: "Todas las noticias",
   leiaTambem: "Lee también",
   desenvolvidoPor: "Desarrollado por",
   curtir: "Me gusta",
@@ -415,7 +420,7 @@ const es: Dict = {
   compartilhar: "Compartir",
   copiarLink: "Copiar enlace",
   linkCopiado: "Enlace copiado",
-  gostou: "¿Te gustó esta reflexión?",
+  gostou: "¿Te gustó esta nota?",
   escritaPor: "Escrito por",
   paginaInicial: "página de inicio",
   menu: "Menú",
@@ -506,10 +511,17 @@ const es: Dict = {
   buscaNada: (q) => `No se encontró nada para “${q}”. Prueba otra palabra.`,
   buscaVazia: "Escribe en el campo de búsqueda lo que buscas.",
   fotoDe: (nome) => `Foto de ${nome}`,
+  legendaFotoSobre: "",
   traducaoAviso: "Traducción automática del original en portugués.",
 };
 
-export const DICT: Record<Lang, Dict> = { pt, en, it, es };
+/** Textos do núcleo, sem extensão. */
+export const DICT_NEUTRO: Record<Lang, Dict> = { pt, en, it, es };
+/** Põe por cima os textos que cada extensão do site traz (só as chaves que ela traz). */
+export function aplicarTextos(base: Record<Lang, Dict>, exts: Pick<Extensao, "textos">[]): Record<Lang, Dict> {
+  return Object.fromEntries(LANGS.map((l) => [l, Object.assign({}, base[l], ...exts.map((e) => e.textos?.[l] ?? {}))])) as Record<Lang, Dict>;
+}
+export const DICT: Record<Lang, Dict> = aplicarTextos(DICT_NEUTRO, EXTENSOES);
 
 /** Idioma de um caminho ("/en/sobre" → en; "/sobre" → pt). */
 export const langDoCaminho = (path: string): Lang => {

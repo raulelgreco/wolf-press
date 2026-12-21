@@ -296,7 +296,7 @@ const D = {
   textoFormulario: q("Texto ao lado do formulário", "Text next to the form", "Testo accanto al modulo", "Texto junto al formulario"),
   contatoDica: q("O e-mail e os links mostrados aqui vêm de Configurações → Geral.", "The email and links shown here come from Settings → General.", "L'e-mail e i link mostrati qui vengono da Impostazioni → Generale.", "El correo y los enlaces que se muestran aquí vienen de Ajustes → Generales."),
   paginaInicial: q("Página inicial", "Home page", "Home page", "Página de inicio"),
-  reflexoes: q("Reflexões", "Reflections", "Riflessioni", "Reflexiones"),
+  reflexoes: q("Notícias", "News", "Notizie", "Noticias"),
   seoDoSite: q("SEO do site", "Site SEO", "SEO del sito", "SEO del sitio"),
   seoSiteDica1: q("O site já gera sozinho o mapa para o Google (", "The site automatically generates the map for Google (", "Il sito genera da solo la mappa per Google (", "El sitio genera solo el mapa para Google ("),
   seoSiteDica2: q("), o arquivo para robôs (", "), the file for robots (", "), il file per i robot (", "), el archivo para robots ("),
@@ -431,6 +431,22 @@ const D = {
 
   // ---------- lixeira ----------
   lixeira: q("Lixeira", "Trash", "Cestino", "Papelera"),
+  demonstracao: q("Demonstração", "Demo content", "Contenuto dimostrativo", "Demostración"),
+  demoDica: q(
+    "Carrega um site de exemplo para você ver o Wolf Press funcionando: matérias, notícias, portfólio, loja, perguntas frequentes, sobre e contato, com imagens, categorias e menus. Depois é só editar ou apagar o que quiser.",
+    "Loads a sample site so you can see Wolf Press at work: stories, news, portfolio, shop, FAQ, about and contact, with images, categories and menus. Then edit or delete whatever you like.",
+    "Carica un sito di esempio per vedere Wolf Press all'opera: articoli, notizie, portfolio, negozio, domande frequenti, chi siamo e contatti, con immagini, categorie e menu. Poi modifica o elimina ciò che vuoi.",
+    "Carga un sitio de ejemplo para ver Wolf Press en acción: notas, noticias, portafolio, tienda, preguntas frecuentes, sobre y contacto, con imágenes, categorías y menús. Después edita o borra lo que quieras.",
+  ),
+  demoSoVazio: q(
+    "Este site já tem conteúdo. A demonstração só pode ser carregada num site novo e vazio, para nunca misturar com o que é seu.",
+    "This site already has content. The demo can only be loaded on a new, empty site, so it never mixes with your own.",
+    "Questo sito ha già dei contenuti. La dimostrazione si può caricare solo in un sito nuovo e vuoto, per non mescolarsi mai con i tuoi.",
+    "Este sitio ya tiene contenido. La demostración solo se puede cargar en un sitio nuevo y vacío, para no mezclarse nunca con lo tuyo.",
+  ),
+  carregarDemo: q("Carregar demonstração", "Load demo content", "Carica la dimostrazione", "Cargar demostración"),
+  carregandoDemo: q("Carregando…", "Loading…", "Caricamento…", "Cargando…"),
+  demoCarregada: q("Demonstração carregada. Abra o site para ver.", "Demo content loaded. Open the site to see it.", "Dimostrazione caricata. Apri il sito per vederla.", "Demostración cargada. Abre el sitio para verla."),
   lixeiraDica: q("O que você exclui fica aqui por 30 dias. Depois disso, some de vez.", "What you delete stays here for 30 days. After that, it is gone for good.", "Ciò che elimini resta qui per 30 giorni. Poi sparisce definitivamente.", "Lo que eliminas se queda aquí 30 días. Después desaparece para siempre."),
   lixeiraVazia: q("A lixeira está vazia.", "The trash is empty.", "Il cestino è vuoto.", "La papelera está vacía."),
   nomeSecao: q(

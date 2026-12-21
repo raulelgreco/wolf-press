@@ -11,7 +11,7 @@ const api = (path: string, init: RequestInit = {}) =>
   });
 
 async function login() {
-  const r = await api("/auth/login", { method: "POST", body: JSON.stringify({ email: "raul@teste.dev", password: "senha-de-teste-123" }) });
+  const r = await api("/auth/login", { method: "POST", body: JSON.stringify({ email: "admin@teste.dev", password: "senha-de-teste-123" }) });
   return (r.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
 }
 async function publicar(cookie: string, slug: string, seo: Record<string, unknown>) {
@@ -334,7 +334,7 @@ describe("limites e restauração (auditoria)", () => {
     SELF.fetch(`${ORIGIN}/api/auth/login`, {
       method: "POST",
       headers: { "content-type": "application/json", origin: ORIGIN, "cf-connecting-ip": ipFalso },
-      body: JSON.stringify({ email: "raul@teste.dev", password: "errada" }),
+      body: JSON.stringify({ email: "admin@teste.dev", password: "errada" }),
     });
 
   it("a 6ª tentativa de login é bloqueada", async () => {
@@ -397,13 +397,13 @@ describe("menus", () => {
   const salvar = (cookie: string, m: Menus) => api("/admin/config/menus", { method: "PUT", headers: { cookie }, body: JSON.stringify(m) });
   const vazio = { pt: "", en: "", it: "", es: "" };
 
-  it("menu do Raul igual ao de hoje (8 itens, mesmos nomes) e no rodapé também", async () => {
+  it("menu do site de exemplo (8 itens, mesmos nomes) e no rodapé também", async () => {
     const r = (await (await api("/site")).json()) as { config: { menus: Menus }; paginas: { id: string; slug: string }[] };
     const { itensDoMenu } = await import("../app/menus");
     const { DICT } = await import("../app/i18n");
     for (const m of [r.config.menus.principal, r.config.menus.rodape]) {
       const l = itensDoMenu(m as never, r.paginas as never, [], DICT.pt, "pt");
-      expect(l.map((x) => x.nome)).toEqual(["Início", "Reflexões", "Sobre", "Publicações", "Atuação", "Palestras", "Projetos", "Contato"]);
+      expect(l.map((x) => x.nome)).toEqual(["Início", "Notícias", "Sobre", "Publicações", "Atuação", "Palestras", "Projetos", "Contato"]);
       expect(l.map((x) => x.to)).toEqual(["/", "/noticias", "/sobre", "/publicacoes", "/atuacao", "/palestras", "/projetos", "/contato"]);
     }
   });
