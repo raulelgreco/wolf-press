@@ -1,6 +1,6 @@
 {
-  // Tomada Node (pnpm typecheck:node). node/servidor.ts fica de fora: junta os tipos do Worker e do Node,
-  // que brigam entre si; ele é conferido pela montagem (pnpm build:node) e por test-node/servidor.test.ts.
+  // Tomada Node (pnpm typecheck:node). node/servidor.ts e node/testes/ ficam de fora: juntam os tipos do Worker e do Node,
+  // que brigam entre si; são conferidos pela montagem (pnpm build:node) e pelas suítes (pnpm test:node).
   "compilerOptions": {
     "target": "ES2023",
     "lib": ["ES2023", "DOM", "DOM.Iterable"],
@@ -13,5 +13,5 @@
     "noEmit": true
   },
   "include": ["node", "test-node", "vitest.node.config.ts"],
-  "exclude": ["node/servidor.ts"]
+  "exclude": ["node/servidor.ts", "node/testes"]
 }

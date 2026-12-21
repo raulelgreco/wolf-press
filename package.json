@@ -14,7 +14,7 @@
     "preview": "react-router build && wrangler dev --port 8787",
     "typecheck": "react-router typegen && wrangler types >/dev/null && tsc -p .",
     "test": "wrangler types >/dev/null && vitest run",
-    "test:node": "vitest run -c vitest.node.config.ts",
+    "test:node": "vitest run -c vitest.node.config.ts && vitest run -c vitest.node-suite.config.ts",
     "typecheck:node": "tsc -p tsconfig.node.json",
     "deploy": "wrangler d1 migrations apply DB --remote && react-router build && wrangler deploy"
   },
