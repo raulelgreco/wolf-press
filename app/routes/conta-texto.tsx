@@ -117,6 +117,7 @@ export default function TextoEnviado({ loaderData: { texto: t } }: Route.Compone
   const [ativa, setAtiva] = useState<string | null>(null);
   const [exibir, setExibir] = useState<Exibir>("marcacao");
   const [tops, setTops] = useState<Record<string, number>>({});
+  const [, redesenhar] = useState(0); // depois de marcar o texto (e ao mudar a janela), recalcula a altura dos balões
   const avaliando = t.papel === "organizador" && t.situacao === "enviado";
   const revisando = t.papel === "autor" && t.situacao === "aprovado_modificacoes";
   const notas = [...t.notas].sort(ordem);
@@ -139,7 +140,14 @@ export default function TextoEnviado({ loaderData: { texto: t } }: Route.Compone
       const b = el.querySelector(`[data-p="${n.p}"]`);
       if (b) incluir(b, n.fim, n.sugestao, n.estado === "aceita" ? "rev-ins rev-aceita" : "rev-ins", n.id);
     }
+    redesenhar((x) => x + 1);
   }, [t.html, t.notas]);
+  useEffect(() => {
+    const mudou = () => redesenhar((x) => x + 1);
+    window.addEventListener("resize", mudou);
+    document.fonts?.ready.then(mudou);
+    return () => window.removeEventListener("resize", mudou);
+  }, []);
 
   // Balões na margem, na altura do trecho (como no Word); um não cobre o outro.
   useLayoutEffect(() => {

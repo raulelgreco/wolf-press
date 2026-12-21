@@ -1082,7 +1082,7 @@
 .faixa-revisao {
   position: sticky;
   top: 0.5rem;
-  z-index: 30;
+  z-index: 60; /* por cima do menu do site enquanto revisa, como a faixa do Word */
   margin-top: 2rem;
   display: flex;
   flex-wrap: wrap;
