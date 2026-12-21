@@ -1,6 +1,6 @@
 import type { Link } from "../api";
 
-export type Rede = "instagram" | "linkedin" | "lattes" | "orcid";
+export type Rede = "instagram" | "linkedin" | "lattes" | "orcid" | "facebook" | "youtube" | "whatsapp";
 
 /** Ícone da rede pelo endereço do link; outros endereços ficam só com o nome. */
 export function rede(url: string): Rede | null {
@@ -10,6 +10,9 @@ export function rede(url: string): Rede | null {
     if (h === "linkedin.com" || h.endsWith(".linkedin.com")) return "linkedin";
     if (h === "lattes.cnpq.br") return "lattes";
     if (h === "orcid.org") return "orcid";
+    if (h === "facebook.com" || h.endsWith(".facebook.com") || h === "fb.com") return "facebook";
+    if (h === "youtube.com" || h.endsWith(".youtube.com") || h === "youtu.be") return "youtube";
+    if (h === "wa.me" || h === "whatsapp.com" || h.endsWith(".whatsapp.com")) return "whatsapp";
   } catch {}
   return null;
 }
@@ -29,6 +32,25 @@ export function Icone({ tipo, className = "size-5" }: { tipo: Rede; className?: 
         <circle cx="12" cy="12" r="9.5" />
         <path d="M8.5 10.5v6M12 8v8.5h1.5a4.25 4.25 0 0 0 0-8.5z" />
         <circle cx="8.5" cy="7.6" r="0.5" fill="currentColor" />
+      </svg>
+    );
+  if (tipo === "facebook")
+    return (
+      <svg aria-hidden viewBox="0 0 24 24" className={className} fill="currentColor">
+        <path d="M13.5 21v-7.5h2.6l.4-3h-3V8.6c0-.9.3-1.5 1.5-1.5h1.6V4.4a21 21 0 0 0-2.3-.1c-2.3 0-3.9 1.4-3.9 4v2.2H7.8v3h2.6V21z" />
+      </svg>
+    );
+  if (tipo === "youtube")
+    return (
+      <svg aria-hidden viewBox="0 0 24 24" className={className} fill="currentColor">
+        <path d="M21.6 7.2a2.5 2.5 0 0 0-1.8-1.8C18.2 5 12 5 12 5s-6.2 0-7.8.4A2.5 2.5 0 0 0 2.4 7.2 26 26 0 0 0 2 12a26 26 0 0 0 .4 4.8 2.5 2.5 0 0 0 1.8 1.8C5.8 19 12 19 12 19s6.2 0 7.8-.4a2.5 2.5 0 0 0 1.8-1.8A26 26 0 0 0 22 12a26 26 0 0 0-.4-4.8zM10 15V9l5.2 3z" />
+      </svg>
+    );
+  if (tipo === "whatsapp")
+    return (
+      <svg aria-hidden viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M3 21l1.6-4.8A9 9 0 1 1 8 19.6z" />
+        <path d="M9 8.5c0 3.5 3 6.5 6.5 6.5l1-1.6-2-1-1 .9a5 5 0 0 1-2.3-2.3l.9-1-1-2z" fill="currentColor" strokeWidth="1" />
       </svg>
     );
   return tipo === "instagram" ? (

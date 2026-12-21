@@ -559,3 +559,15 @@ describe("site escondido dos buscadores (ESCONDER_DOS_BUSCADORES)", () => {
     expect(await robots("https://x.test").text()).toContain("Allow: /");
   });
 });
+
+import { rede } from "../app/components/redes";
+describe("ícone das redes", () => {
+  it("reconhece a rede pelo endereço", () => {
+    expect(rede("https://www.facebook.com/editora")).toBe("facebook");
+    expect(rede("https://youtube.com/@editora")).toBe("youtube");
+    expect(rede("https://youtu.be/abc")).toBe("youtube");
+    expect(rede("https://wa.me/5544999990000")).toBe("whatsapp");
+    expect(rede("https://api.whatsapp.com/send?phone=55")).toBe("whatsapp");
+    expect(rede("https://exemplo.com")).toBeNull();
+  });
+});
