@@ -129,6 +129,15 @@ describe("SEO", () => {
     expect(html).toContain('property="og:type" content="article"');
   });
 
+  it("área do autor existe (só em português) e fica fora dos buscadores", async () => {
+    for (const c of ["/conta", "/conta/entrar"]) {
+      const r = await SELF.fetch(`${ORIGIN}${c}`);
+      expect(r.status).toBe(200);
+      expect(await r.text()).toContain('content="noindex, follow"');
+    }
+    expect((await SELF.fetch(`${ORIGIN}/en/conta`)).status).toBe(404);
+  });
+
   it("endereço que não existe responde 404 e não é indexado", async () => {
     const r = await SELF.fetch(`${ORIGIN}/materias/nao-existe`);
     expect(r.status).toBe(404);
