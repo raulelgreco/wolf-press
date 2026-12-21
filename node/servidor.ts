@@ -45,6 +45,11 @@ if (!segredos.KEK) {
 }
 chmodSync(arqSegredos, 0o600);
 
+// Código de instalação: prova de dono no assistente /instalar (só quem tem acesso ao servidor lê o arquivo).
+const arqCodigo = join(dados, "CODIGO-DE-INSTALACAO.txt");
+if (!existsSync(arqCodigo)) writeFileSync(arqCodigo, Buffer.from(crypto.getRandomValues(new Uint8Array(12))).toString("base64url") + "\n", { mode: 0o600 });
+segredos.CODIGO_INSTALACAO = readFileSync(arqCodigo, "utf8").trim();
+
 // ---------- banco ----------
 const db = abrirBanco(join(dados, "wolf-press.db"));
 const novas = await aplicarMigracoes(db, join(raiz, "migrations"));

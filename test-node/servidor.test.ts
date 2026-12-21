@@ -1,5 +1,5 @@
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -29,6 +29,34 @@ afterAll(() => {
 });
 
 describe("servidor do Node", () => {
+  it("site novo leva ao assistente; com o código do arquivo, cria o dono e o assistente some", async () => {
+    const r0 = await fetch(url("/"), { redirect: "manual" });
+    expect(r0.status).toBe(302);
+    expect(r0.headers.get("location")).toBe(url("/instalar"));
+    // Arquivos (imagem do lobo, ícone) continuam vindo: o assistente precisa deles.
+    const img = await fetch(url("/wolf-press-192.webp"), { redirect: "manual" });
+    expect(img.status).toBe(200);
+    expect(img.headers.get("content-type")).toBe("image/webp");
+    expect(await (await fetch(url("/api/instalar"))).json()).toMatchObject({ pendente: true, temCodigo: true });
+    const codigo = readFileSync(join(dados, "CODIGO-DE-INSTALACAO.txt"), "utf8").trim();
+    const instalar = (c: string) =>
+      fetch(url("/api/instalar"), {
+        method: "POST",
+        headers: { "content-type": "application/json", origin: url("") },
+        body: JSON.stringify({ codigo: c, nome: "Site Node", slogan: "", email: "dono@teste.dev", senha: "senha-do-dono-123", idiomas: [], tema: null }),
+      });
+    expect((await instalar("errado")).status).toBe(403);
+    expect((await instalar(codigo)).status).toBe(201);
+    expect((await instalar(codigo)).status).toBe(404);
+    expect((await fetch(url("/"), { redirect: "manual" })).status).toBe(200);
+    expect((await fetch(url("/instalar"))).status).toBe(404);
+    const login = await fetch(url("/api/auth/login"), {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: url("") },
+      body: JSON.stringify({ email: "dono@teste.dev", password: "senha-do-dono-123" }),
+    });
+    expect(login.status).toBe(200);
+  });
   it("cria o banco na pasta de dados e aplica as mudanças de banco", async () => {
     expect(existsSync(join(dados, "wolf-press.db"))).toBe(true);
     expect(statSync(join(dados, "segredos.json")).mode & 0o777).toBe(0o600);

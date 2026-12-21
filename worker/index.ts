@@ -7,6 +7,7 @@ import { b64url } from "./b64";
 import { detectImage, MAX_IMAGE_BYTES } from "./image";
 import { hashPassword, verifyPassword } from "./password";
 import { entrar, usuarioDaSessao } from "./usuarios";
+import { InstalarInput, instalacaoPendente, instalar } from "./instalar";
 import { seal, importKek } from "./aead";
 import { PROVIDERS, testConnection, type AiProvider } from "./ai";
 import { aplicar, invalidar, pendentes, rodarPendentes, traduzirTudo, type Kind as TKind } from "./traducao";
@@ -356,6 +357,26 @@ app.post("/formularios/:slug", async (c) => {
     .run();
   await avisarPorEmail(c, `[${pg.title}] resposta pelo site`, `${texto}\n\n— Enviado pelo formulário de ${c.env.SITE_URL}/${c.req.param("slug")}`, r.email);
   return c.json({ ok: true }, 201);
+});
+
+// ---------- assistente de instalação (só enquanto o site não tem administrador) ----------
+app.get("/instalar", async (c) => {
+  if (!(await instalacaoPendente(c.env))) return c.json({ pendente: false });
+  const { results } = await c.env.DB.prepare("SELECT id, nome, descricao, dados FROM temas WHERE origem = 'pronto' ORDER BY nome").all<{ id: string; nome: string; descricao: string; dados: string }>();
+  const temas = results.map((t) => ({ id: t.id, nome: t.nome, descricao: t.descricao, cores: (JSON.parse(t.dados) as { cores: unknown }).cores }));
+  return c.json({ pendente: true, temCodigo: !!c.env.CODIGO_INSTALACAO, temas });
+});
+app.post("/instalar", async (c) => {
+  if (!(await instalacaoPendente(c.env))) return fail(c, 404, "Este site já foi instalado");
+  if (await limited(c, "instalar", 5, 15 * 60_000)) return fail(c, 429, "Muitas tentativas. Espere 15 minutos e tente de novo.");
+  const data = await body(c, InstalarInput);
+  if (data instanceof Response) return data;
+  const r = await instalar(c.env, data);
+  if ("ok" in r) return c.json({ ok: true }, 201);
+  if (r.erro === "ja-instalado") return fail(c, 404, "Este site já foi instalado");
+  if (r.erro === "sem-codigo") return fail(c, 409, "Este site ainda não tem código de instalação: rode o instalador de novo");
+  if (r.erro === "codigo") return fail(c, 403, "Código de instalação incorreto");
+  return fail(c, 400, "Escolha um dos visuais prontos");
 });
 
 // ---------- login do painel ----------
@@ -1317,6 +1338,9 @@ export default {
   },
 } satisfies ExportedHandler<Env>;
 
+// Depois de instalado, o site nunca volta a "pendente": evita uma consulta ao banco por página.
+let instalado = false;
+
 async function rotear(req: Request, env: Env, ctx: ExecutionContext, url: URL): Promise<Response> {
     if (url.pathname.startsWith("/api/")) return app.fetch(req, env, ctx);
     const base = env.SITE_URL || url.origin;
@@ -1335,7 +1359,15 @@ async function rotear(req: Request, env: Env, ctx: ExecutionContext, url: URL): 
       if (r.status === 200 && !(r.headers.get("content-type") ?? "").includes("text/html")) return r;
       return new Response("Arquivo não encontrado", { status: 404, headers: { "cache-control": "no-store" } });
     }
-    if (req.method === "GET" || req.method === "HEAD") return paginaComSeo(req, env, base);
+    if (req.method === "GET" || req.method === "HEAD") {
+      // Site sem dono: toda página leva ao assistente; depois de instalado, /instalar não existe mais.
+      const pendente = !instalado && (await instalacaoPendente(env));
+      if (!pendente) instalado = true;
+      // Só páginas: arquivo com extensão (imagem do lobo, ícone) segue normalmente.
+      const arquivo = /\.[a-z0-9]+$/i.test(url.pathname);
+      if (pendente && !arquivo && url.pathname !== "/instalar") return Response.redirect(`${url.origin}/instalar`, 302);
+      return paginaComSeo(req, env, base);
+    }
     return env.ASSETS.fetch(req);
 }
 

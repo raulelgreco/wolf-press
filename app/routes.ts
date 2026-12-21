@@ -18,5 +18,6 @@ const publicas = (p: "" | "en" | "it" | "es") => {
 
 export default [
   route("admin", "routes/admin.tsx"),
+  route("instalar", "routes/instalar.tsx"),
   layout("routes/publico.tsx", [...publicas(""), ...publicas("en"), ...publicas("it"), ...publicas("es")]),
 ] satisfies RouteConfig;
