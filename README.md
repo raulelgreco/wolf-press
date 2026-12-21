@@ -115,6 +115,14 @@ A demonstração só entra num site **vazio**: se já houver matérias, páginas
 
 O que é de um site só (um mascote desenhado, a arte de uma página, nomes próprios para as seções) fica numa pasta `extensoes/<nome>/`, fora do núcleo. O arquivo `extensoes/<nome>/index.tsx` exporta o que a extensão traz (veja o tipo `Extensao` em `app/extensoes.ts`): emblema e mascote embutidos, arte do cartão do Sobre e textos que trocam os do sistema em cada idioma. Sem nenhuma extensão, o Wolf Press funciona com os textos neutros dele. As atualizações trocam o núcleo e preservam a pasta `extensoes/`.
 
+## Instalar um site novo na Cloudflare
+
+1. Faça uma cópia do Wolf Press numa pasta só para o site: `git clone https://github.com/raulelgreco/wolf-press.git meu-site && cd meu-site && pnpm install`.
+2. Entre na sua conta da Cloudflare: `npx wrangler login`.
+3. Rode `pnpm instalar "Nome do site"` (com domínio próprio: `--dominio https://seusite.com.br`; para só ver os passos: `--simular`).
+   Ele pede confirmação, cria o banco e o espaço de imagens, publica o site e grava os segredos, sem pedir senha.
+4. No fim, ele mostra o endereço e um **código de instalação**. Abra `endereço/instalar`, digite o código e siga os cinco passos (nome do site, administrador, idiomas e cores).
+
 ## Hospedagem comum com Node.js (cPanel)
 
 Além da Cloudflare, o Wolf Press roda em qualquer hospedagem com **Node.js 22.13 ou mais novo** (o banco é o SQLite embutido no Node).
@@ -123,7 +131,8 @@ Além da Cloudflare, o Wolf Press roda em qualquer hospedagem com **Node.js 22.1
 2. Envie a pasta do projeto para a hospedagem (precisa de `build/`, `migrations/` e `package.json`; `node_modules` não é necessário).
 3. No cPanel, em **Setup Node.js App**: versão 22 ou mais nova, arquivo de partida `build/node/servidor.mjs`.
 4. Variáveis de ambiente: `SITE_URL` (ex.: `https://seusite.com.br`) e, para os avisos por e-mail, `SMTP_HOST` e `SMTP_USER`.
-5. Inicie o aplicativo. Na primeira partida ele cria a pasta `dados/` com o banco, as imagens e o `segredos.json` (permissão 600, com a chave que protege as chaves de IA). Senhas como `SMTP_PASS` vão nesse arquivo, nunca no código.
+5. Inicie o aplicativo. Na primeira partida ele cria a pasta `dados/` com o banco, as imagens, o `segredos.json` (permissão 600, com a chave que protege as chaves de IA) e o `CODIGO-DE-INSTALACAO.txt`. Senhas como `SMTP_PASS` vão no `segredos.json`, nunca no código.
+6. Abra o endereço do site: ele leva ao assistente `/instalar`. Use o código do arquivo `CODIGO-DE-INSTALACAO.txt`.
 
 Para testar no seu computador: `pnpm build && pnpm build:node && pnpm start` e abra `http://localhost:3000`.
 

@@ -8,6 +8,7 @@
     "dev:api": "wrangler dev --port 8787",
     "db:migrate": "wrangler d1 migrations apply DB --local",
     "senha": "node scripts/hash-password.mjs",
+    "instalar": "node scripts/instalar-cloudflare.mjs",
     "build": "react-router build",
     "build:node": "esbuild node/servidor.ts --bundle --platform=node --format=esm --target=node22 --outfile=build/node/servidor.mjs --alias:cloudflare:sockets=./node/sockets.ts --log-level=warning",
     "start": "node build/node/servidor.mjs",
