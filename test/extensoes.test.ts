@@ -25,11 +25,12 @@ describe("textos do núcleo e das extensões", () => {
 
 describe("tipos de página e desenhos das extensões", () => {
   const nomes = { pt: "Obras", en: "Works", it: "Opere", es: "Obras" };
-  const obras = { id: "obras", nome: nomes, descricao: nomes, itens: { nome: nomes, campos: { image: nomes, arquivo: nomes }, paginaPropria: true }, modelos: [{ id: "vitrine", nome: nomes }], traduzir: ["title", "body"] };
+  const obras = { id: "teste-obras", nome: nomes, descricao: nomes, itens: { nome: nomes, campos: { image: nomes, arquivo: nomes }, paginaPropria: true }, modelos: [{ id: "vitrine", nome: nomes }], traduzir: ["title", "body"] };
 
-  it("sem extensão, o núcleo não traz tipo extra", async () => {
+  it("os tipos de extensoes/tipos.ts entram no registro (no núcleo a lista é vazia)", async () => {
     const { TIPOS_EXTRA } = await import("../extensoes/tipos");
-    expect(TIPOS_EXTRA).toEqual([]);
+    const { tipoDe } = await import("../app/tipos");
+    for (const t of TIPOS_EXTRA) expect(tipoDe(t.id), t.id).toBeTruthy();
   });
 
   it("juntarTipos acrescenta os tipos da extensão e nunca troca um do núcleo", async () => {
@@ -45,8 +46,8 @@ describe("tipos de página e desenhos das extensões", () => {
     const { camposTraduzidos } = await import("../worker/traducao");
     const { TIPOS_PAGINA } = await import("../app/tipos");
     expect(camposTraduzidos("clientes")).toEqual(["title"]);
-    expect(camposTraduzidos("obras", [...TIPOS_PAGINA, obras])).toEqual(["title", "body"]);
-    expect(camposTraduzidos("obras", [...TIPOS_PAGINA, { ...obras, traduzir: undefined }])).toEqual(["title", "subtitle", "body"]);
+    expect(camposTraduzidos("teste-obras", [...TIPOS_PAGINA, obras])).toEqual(["title", "body"]);
+    expect(camposTraduzidos("teste-obras", [...TIPOS_PAGINA, { ...obras, traduzir: undefined }])).toEqual(["title", "subtitle", "body"]);
     expect(camposTraduzidos("nao-existe")).toEqual([]);
   });
 

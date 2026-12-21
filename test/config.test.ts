@@ -181,8 +181,8 @@ describe("tipos da leva 3", () => {
 describe("tipos da leva 2", () => {
   it("todo tipo com itens tem campos para traduzir", async () => {
     const { TIPOS_PAGINA } = await import("../app/tipos");
-    const { CAMPOS_TIPO } = await import("../worker/traducao");
-    for (const t of TIPOS_PAGINA) if (t.itens) expect(CAMPOS_TIPO[t.id], t.id).toBeTruthy();
+    const { camposTraduzidos } = await import("../worker/traducao");
+    for (const t of TIPOS_PAGINA) if (t.itens) expect(camposTraduzidos(t.id).length, t.id).toBeGreaterThan(0);
   });
   it("data impossível no formato aaaa-mm-dd não derruba a página", async () => {
     const { fmtDia, fmtPeriodo } = await import("../app/api");
