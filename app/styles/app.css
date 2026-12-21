@@ -1007,3 +1007,28 @@
 @media (prefers-reduced-motion: reduce) {
   .wolf-respira { animation: none; }
 }
+
+/* Grifo do organizador nos textos das chamadas (app/routes/conta-texto.tsx): amarelo como no Word. */
+.grifo-nota {
+  background: #fde047;
+  color: inherit;
+  border-radius: 2px;
+  box-decoration-break: clone;
+}
+.texto-enviado {
+  text-align: left;
+}
+.texto-enviado table {
+  border-collapse: collapse;
+}
+.texto-enviado td {
+  border: 1px solid var(--color-linha);
+  padding: 0.4rem 0.6rem;
+  vertical-align: top;
+}
+.texto-enviado .notas {
+  border-top: 1px solid var(--color-linha);
+  margin-top: 2rem;
+  padding-top: 1rem;
+  font-size: 0.9em;
+}

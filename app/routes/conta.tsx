@@ -10,7 +10,6 @@ type MeuTexto = { id: string; titulo: string; situacao: string; enviado: string;
 type Organizo = { id: string; titulo: string; prazo: string; submissoes: { id: string; titulo: string; situacao: string; enviado: string; autor: string; email: string }[] };
 export const SITUACAO: Record<string, string> = {
   enviado: "Aguardando avaliação",
-  modificacoes: "Pedido de modificações",
   recusado: "Recusado",
   aprovado_modificacoes: "Aprovado com modificações",
   aprovado: "Aprovado",
