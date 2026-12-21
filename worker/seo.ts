@@ -101,7 +101,7 @@ export async function metaDaRota(db: D1Database, base: string, lang: Lang, resto
 
   if (resto === "/busca") return m({ title: titulo(BUSCA[lang]), noindex: true });
   // Área do autor das chamadas (app/routes/conta.tsx): só em português.
-  if (lang === "pt" && (resto === "/conta" || resto === "/conta/entrar" || /^\/conta\/textos\/[0-9a-f-]{36}$/.test(resto)))
+  if (lang === "pt" && (resto === "/conta" || resto === "/conta/entrar" || /^\/conta\/textos\/[A-Za-z0-9-]{1,64}$/.test(resto)))
     return m({ title: titulo(resto === "/conta/entrar" ? "Entrar" : "Minha área"), noindex: true });
 
   const categoria = resto.match(/^\/categorias\/([a-z0-9-]+)$/);
