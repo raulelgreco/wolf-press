@@ -136,6 +136,15 @@ Além da Cloudflare, o Wolf Press roda em qualquer hospedagem com **Node.js 22.1
 
 Para testar no seu computador: `pnpm build && pnpm build:node && pnpm start` e abra `http://localhost:3000`.
 
+## Versões (para quem mantém o Wolf Press)
+
+Cada versão é publicada no GitHub com dois pacotes (Cloudflare e Node) e um `versao.json` **assinado**. O painel de cada site só instala versão cuja assinatura confere com uma das chaves de `worker/versoes.ts`.
+
+- Uma vez só: `pnpm chave-assinatura` cria a chave (Ed25519), cifrada com a sua senha em `~/.wolf-press/chave-assinatura.json`, e põe a chave pública no código. Guarde o arquivo e a senha no seu gerenciador de senhas; nunca no repositório.
+- A cada versão: `pnpm lancar 1.2.3` roda os testes, monta e assina os pacotes e, depois do seu "sim", marca a versão e publica no GitHub.
+- Trocar a chave: lance uma versão (assinada pela chave antiga) que acrescenta a nova em `CHAVES_PUBLICAS`; numa versão seguinte, tire a antiga.
+- Mudanças de banco são **só de acréscimo** (tabela ou coluna nova), nunca apagam dado.
+
 ## Temas
 
 Em **Aparência → Temas** ficam os temas do site. Um tema troca só as **cores, as fontes e a imagem de fundo**; o logo, o ícone, o emblema e o mascote continuam os do site.

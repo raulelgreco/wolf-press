@@ -25,3 +25,6 @@ purpleday-capa.png
 
 # dados do servidor Node (banco, imagens e segredos)
 /dados/
+
+# pacotes montados por pnpm lancar
+/dist-versoes/
