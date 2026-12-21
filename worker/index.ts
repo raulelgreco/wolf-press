@@ -1636,6 +1636,31 @@ app.get("/paginas/:slug", async (c) => {
     : {};
   return c.json({ pagina: await paginaTraduzida(db, lang, r), itens: (await aplicar(db, "item", lang, results, (x) => x.id)).map(itemPublico), arquivos });
 });
+// Busca do site nas páginas e nos itens publicados (as matérias continuam em /posts?q=).
+// shortcut: procura só no texto original (português), não nas traduções; trocar se a busca em outros idiomas for pedida.
+app.get("/busca", async (c) => {
+  const q = (c.req.query("q") ?? "").trim().slice(0, 80);
+  if (!q) return c.json({ paginas: [], itens: [] });
+  const like = `%${q.replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
+  const db = c.env.DB;
+  const { results: pags } = await db
+    .prepare("SELECT slug, title, lead FROM paginas WHERE published = 1 AND (title LIKE ?1 ESCAPE '\\' OR lead LIKE ?1 ESCAPE '\\' OR body LIKE ?1 ESCAPE '\\') ORDER BY title LIMIT 20")
+    .bind(like)
+    .all<{ slug: string; title: string; lead: string }>();
+  const { results: its } = await db
+    .prepare(
+      `SELECT i.id, i.slug, i.title, i.subtitle, i.image, p.slug AS pagina, p.tipo FROM items i JOIN paginas p ON p.id = i.pagina_id
+       WHERE i.published = 1 AND p.published = 1 AND (i.title LIKE ?1 ESCAPE '\\' OR i.subtitle LIKE ?1 ESCAPE '\\' OR i.body LIKE ?1 ESCAPE '\\') ORDER BY i.title LIMIT 30`,
+    )
+    .bind(like)
+    .all<{ id: string; slug: string; title: string; subtitle: string; image: string | null; pagina: string; tipo: string }>();
+  return c.json({
+    paginas: pags.map((p) => ({ title: p.title, resumo: p.lead, url: `/${p.slug}` })),
+    // Item sem página própria (galeria, por exemplo) leva para a página onde ele aparece.
+    itens: its.map((i) => ({ title: i.title, resumo: i.subtitle, image: i.image, url: (tipoDe(i.tipo)?.itens || null)?.paginaPropria ? `/${i.pagina}/${i.slug || i.id}` : `/${i.pagina}` })),
+  });
+});
+
 app.get("/paginas/:slug/:item", async (c) => {
   const db = c.env.DB;
   const r = await db.prepare("SELECT * FROM paginas WHERE slug = ? AND published = 1").bind(c.req.param("slug")).first<PaginaRow>();

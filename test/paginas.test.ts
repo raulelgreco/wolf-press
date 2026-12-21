@@ -273,3 +273,18 @@ describe("mídia em pedaços (áudio e vídeo)", () => {
     await inteiro.arrayBuffer();
   });
 });
+
+describe("busca do site", () => {
+  it("acha páginas e itens publicados (não só matérias) e esconde os não publicados", async () => {
+    const cookie = await login();
+    const { id } = (await (await pagina(cookie, { ...base("vitrine-busca", "produtos", "grade"), lead: "Coleção zebrafina de inverno" })).json()) as { id: string };
+    const item = (d: Record<string, unknown>) => api(`/admin/paginas/${id}/itens`, { method: "POST", headers: { cookie }, body: JSON.stringify(d) });
+    await item({ title: "Manual zebrafino", slug: "manual" });
+    await item({ title: "Rascunho zebrafino", slug: "rascunho", published: false });
+    await pagina(cookie, { ...base("oculta-busca"), title: "Zebrafina oculta", published: false });
+    const r = (await (await api("/busca?q=ZEBRAFIN")).json()) as { paginas: { title: string; url: string }[]; itens: { title: string; url: string }[] };
+    expect(r.paginas.map((p) => [p.title, p.url])).toEqual([["Página vitrine-busca", "/vitrine-busca"]]);
+    expect(r.itens.map((i) => [i.title, i.url])).toEqual([["Manual zebrafino", "/vitrine-busca/manual"]]);
+    expect(await (await api("/busca?q=")).json()).toEqual({ paginas: [], itens: [] });
+  });
+});
