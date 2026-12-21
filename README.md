@@ -3,6 +3,10 @@
 </p>
 
 <p align="center">
+  <b>Português</b> · <a href="README.en.md">English</a> · <a href="README.it.md">Italiano</a> · <a href="README.es.md">Español</a>
+</p>
+
+<p align="center">
   <a href="LICENSE"><img alt="Licença GPL-3.0" src="https://img.shields.io/badge/licen%C3%A7a-GPL--3.0-c4d428?style=flat-square&labelColor=3b3327"></a>
   <img alt="Feito para Cloudflare" src="https://img.shields.io/badge/roda%20na-Cloudflare-418e8e?style=flat-square&labelColor=3b3327">
   <img alt="Também em Node.js" src="https://img.shields.io/badge/tamb%C3%A9m%20em-Node.js-5a4e3c?style=flat-square&labelColor=3b3327">
