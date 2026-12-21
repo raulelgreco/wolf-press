@@ -1,11 +1,20 @@
 // Área do autor (chamadas para publicação): /conta/entrar (Google ou link no e-mail) e /conta (minha área).
 // shortcut: textos só em português; traduzir quando alguma editora abrir chamadas em outro idioma.
 import { useState, type FormEvent } from "react";
-import { redirect, useNavigate, useRevalidator } from "react-router";
+import { Link, redirect, useNavigate, useRevalidator } from "react-router";
 import type { Route } from "./+types/conta";
-import { api, ApiError, tituloSite } from "../api";
+import { api, ApiError, fmtData, tituloSite } from "../api";
 
 type Estado = { ativo: boolean; google: boolean; conta: { id: string; email: string; nome: string } | null };
+type MeuTexto = { id: string; titulo: string; situacao: string; enviado: string; chamada: string };
+type Organizo = { id: string; titulo: string; prazo: string; submissoes: { id: string; titulo: string; situacao: string; enviado: string; autor: string; email: string }[] };
+export const SITUACAO: Record<string, string> = {
+  enviado: "Aguardando avaliação",
+  modificacoes: "Pedido de modificações",
+  recusado: "Recusado",
+  aprovado_modificacoes: "Aprovado com modificações",
+  aprovado: "Aprovado",
+};
 
 export async function clientLoader({ request }: Route.ClientLoaderArgs) {
   const url = new URL(request.url);
@@ -17,14 +26,15 @@ export async function clientLoader({ request }: Route.ClientLoaderArgs) {
       const r = await api<{ destino: string }>("/conta/entrar", { method: "POST", json: { token } });
       return redirect(r.destino);
     } catch (e) {
-      return { entrar, estado: await api<Estado>("/conta/estado"), erro: e instanceof ApiError ? e.message : "Não foi possível entrar." };
+      return { entrar, estado: await api<Estado>("/conta/estado"), erro: e instanceof ApiError ? e.message : "Não foi possível entrar.", meus: [], organizo: [] };
     }
   }
   const estado = await api<Estado>("/conta/estado");
   if (!entrar && estado.ativo && !estado.conta) return redirect("/conta/entrar");
   if (entrar && estado.conta) return redirect(url.searchParams.get("destino") || "/conta");
   const erro = url.searchParams.get("erro") === "google" ? "Não foi possível entrar com o Google. Tente de novo ou use o link no e-mail." : "";
-  return { entrar, estado, erro };
+  const [meus, organizo] = estado.conta && !entrar ? await Promise.all([api<MeuTexto[]>("/conta/submissoes"), api<Organizo[]>("/conta/organizacao")]) : [[], []];
+  return { entrar, estado, erro, meus, organizo };
 }
 
 export function meta({ matches, location }: Route.MetaArgs) {
@@ -32,7 +42,7 @@ export function meta({ matches, location }: Route.MetaArgs) {
 }
 
 export default function PaginaConta({ loaderData }: Route.ComponentProps) {
-  const { entrar, estado, erro } = loaderData;
+  const { entrar, estado, erro, meus, organizo } = loaderData;
   return (
     <div className="container-site max-w-2xl pt-12 pb-20 sm:pt-16">
       {!estado.ativo ? (
@@ -40,7 +50,7 @@ export default function PaginaConta({ loaderData }: Route.ComponentProps) {
       ) : entrar || !estado.conta ? (
         <Entrar google={estado.google} erroInicial={erro} />
       ) : (
-        <MinhaArea conta={estado.conta} />
+        <MinhaArea conta={estado.conta} meus={meus} organizo={organizo} />
       )}
     </div>
   );
@@ -100,7 +110,9 @@ function Entrar({ google, erroInicial }: { google: boolean; erroInicial: string 
   );
 }
 
-function MinhaArea({ conta }: { conta: NonNullable<Estado["conta"]> }) {
+const dia = (s: string) => fmtData(s, { day: "numeric", month: "short", year: "numeric" });
+
+function MinhaArea({ conta, meus, organizo }: { conta: NonNullable<Estado["conta"]>; meus: MeuTexto[]; organizo: Organizo[] }) {
   const navegar = useNavigate();
   const { revalidate } = useRevalidator();
   const [nome, setNome] = useState(conta.nome);
@@ -128,7 +140,49 @@ function MinhaArea({ conta }: { conta: NonNullable<Estado["conta"]> }) {
       <p className="mt-4 text-lg text-terra">
         Você entrou como <strong>{conta.email}</strong>.
       </p>
-      <p className="mt-2 text-terra">Os textos que você enviar para as chamadas vão aparecer aqui.</p>
+
+      {organizo.map((ch) => (
+        <section key={ch.id} className="mt-12">
+          <h2 className="text-sm font-semibold uppercase tracking-[0.12em] text-mar-escuro">Chamada que você organiza</h2>
+          <p className="mt-1 text-2xl font-bold text-terra-escura">{ch.titulo}</p>
+          {ch.submissoes.length === 0 ? (
+            <p className="mt-3 text-terra">Nenhum texto recebido ainda.</p>
+          ) : (
+            <ul className="mt-4 border-t border-linha">
+              {ch.submissoes.map((s) => (
+                <li key={s.id} className="border-b border-linha">
+                  <Link to={`/conta/textos/${s.id}`} className="grid gap-1 py-4">
+                    <span className="font-semibold text-terra-escura">{s.titulo}</span>
+                    <span className="text-sm text-terra">
+                      {s.autor || s.email} · {dia(s.enviado)} · {SITUACAO[s.situacao] ?? s.situacao}
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      ))}
+
+      <section className="mt-12">
+        <h2 className="text-sm font-semibold uppercase tracking-[0.12em] text-mar-escuro">Meus textos</h2>
+        {meus.length === 0 ? (
+          <p className="mt-3 text-terra">Os textos que você enviar para as chamadas vão aparecer aqui.</p>
+        ) : (
+          <ul className="mt-4 border-t border-linha">
+            {meus.map((s) => (
+              <li key={s.id} className="border-b border-linha">
+                <Link to={`/conta/textos/${s.id}`} className="grid gap-1 py-4">
+                  <span className="font-semibold text-terra-escura">{s.titulo}</span>
+                  <span className="text-sm text-terra">
+                    {s.chamada} · {dia(s.enviado)} · {SITUACAO[s.situacao] ?? s.situacao}
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
 
       <form onSubmit={salvar} className="mt-10 grid gap-4">
         <label className="grid gap-2">

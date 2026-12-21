@@ -130,7 +130,7 @@ describe("SEO", () => {
   });
 
   it("área do autor existe (só em português) e fica fora dos buscadores", async () => {
-    for (const c of ["/conta", "/conta/entrar"]) {
+    for (const c of ["/conta", "/conta/entrar", "/conta/textos/0b6c3f7e-1d2a-4c5b-9e8f-0123456789ab"]) {
       const r = await SELF.fetch(`${ORIGIN}${c}`);
       expect(r.status).toBe(200);
       expect(await r.text()).toContain('content="noindex, follow"');
