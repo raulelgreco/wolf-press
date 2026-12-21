@@ -1,9 +1,10 @@
 import { SELF } from "cloudflare:test";
+import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { resumir, separar } from "../worker/seo";
 
 const ORIGIN = "https://site.test";
-const BASE = "https://exemplo.com.br"; // SITE_URL do wrangler.jsonc
+const BASE = env.SITE_URL; // o do wrangler.jsonc de cada instalação
 const api = (path: string, init: RequestInit = {}) =>
   SELF.fetch(`${ORIGIN}/api${path}`, {
     ...init,
