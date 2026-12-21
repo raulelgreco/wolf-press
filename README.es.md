@@ -65,7 +65,7 @@ En un sitio nuevo, abre **Herramientas → Demostración** en el panel. Un clic 
 
 ### Piezas propias de un sitio (extensiones)
 
-Lo que es de un solo sitio (una mascota dibujada, el arte de una página, nombres propios para las secciones) va en `extensoes/<nombre>/`, fuera del núcleo. Las actualizaciones cambian el núcleo y conservan la carpeta `extensoes/`.
+Lo que es de un solo sitio (una mascota dibujada, el arte de una página, nombres propios para las secciones) va en `extensoes/<nombre>/`, fuera del núcleo. Una extensión puede traer diseños de página, páginas de cada elemento y una portada propia; los tipos de página propios van en `extensoes/tipos.ts`. Las actualizaciones cambian el núcleo y conservan la carpeta `extensoes/`.
 
 ## Un sitio nuevo en Cloudflare
 

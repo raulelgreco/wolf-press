@@ -17,6 +17,8 @@ export async function blobSha(bytes: Uint8Array): Promise<string> {
 
 /** Sempre do site: nunca escritos nem apagados pela atualização. */
 const DO_SITE = (c: string) => c === "wrangler.jsonc" || c.startsWith("extensoes/") || c.startsWith(".dev.vars") || c === ".dev.vars";
+/** Do site, mas o núcleo traz a primeira versão: criado se o site ainda não tem (senão o build quebra), nunca trocado depois. */
+const INICIAIS = new Set(["extensoes/tipos.ts"]);
 /** Sem a versão-base para comparar (primeira atualização), estes costumam ser personalizados: não tocar. */
 const SEM_BASE = new Set(["package.json", "README.md", "public/favicon.svg"]);
 
@@ -30,8 +32,11 @@ export type Plano = { mudar: string[]; apagar: string[]; mantidos: string[] };
 export function planejarAtualizacao(o: { repo: Map<string, string>; novo: Record<string, string>; base: Record<string, string> | null }): Plano {
   const plano: Plano = { mudar: [], apagar: [], mantidos: [] };
   for (const [caminho, sha] of Object.entries(o.novo)) {
-    if (DO_SITE(caminho)) continue;
     const noRepo = o.repo.get(caminho);
+    if (DO_SITE(caminho)) {
+      if (INICIAIS.has(caminho) && noRepo === undefined) plano.mudar.push(caminho);
+      continue;
+    }
     if (noRepo === sha) continue;
     if (!o.base) {
       if (!SEM_BASE.has(caminho)) plano.mudar.push(caminho);

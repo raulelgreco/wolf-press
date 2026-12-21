@@ -65,7 +65,7 @@ On a new site, open **Tools → Demo content** in the dashboard. One click loads
 
 ### A site's own pieces (extensions)
 
-Whatever belongs to one site only (a drawn mascot, a page's artwork, custom section names) lives in `extensoes/<name>/`, outside the core. Updates replace the core and keep the `extensoes/` folder.
+Whatever belongs to one site only (a drawn mascot, a page's artwork, custom section names) lives in `extensoes/<name>/`, outside the core. An extension can bring its own page designs, item pages and home page; its own page types go in `extensoes/tipos.ts`. Updates replace the core and keep the `extensoes/` folder.
 
 ## A new site on Cloudflare
 

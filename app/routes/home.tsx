@@ -8,14 +8,16 @@ import { Logo, Mascote } from "../components/marca";
 import { Emblema } from "../components/identidade";
 import { Reveal } from "../components/reveal";
 import { useSite } from "./publico";
+import { EXT } from "../extensoes";
 
 type Lista = { posts: Post[]; more: boolean };
 type Dados = Lista & { lidas: Post[] };
 const PRIMEIRA = 15;
 const PAGINA = 9;
 
-export async function clientLoader({ request }: Route.ClientLoaderArgs): Promise<Dados> {
+export async function clientLoader({ request }: Route.ClientLoaderArgs): Promise<Dados | { proprio: unknown }> {
   const params = { lang: langDoCaminho(new URL(request.url).pathname) };
+  if (EXT.Inicio) return { proprio: await EXT.carregarInicio?.(params.lang) };
   const [lista, lidas] = await Promise.all([
     api<Lista>(`/posts?limit=${PRIMEIRA}${qLang(params.lang, "&")}`),
     api<Post[]>(`/posts-mais-lidas${qLang(params.lang)}`),
@@ -157,7 +159,13 @@ function Cartao({ p }: { p: Post }) {
   );
 }
 
-export default function Home({ loaderData }: { loaderData: Dados }) {
+/** Página inicial: a da extensão, se houver; senão as matérias. */
+export default function Home({ loaderData }: { loaderData: Dados | { proprio: unknown } }) {
+  if (EXT.Inicio) return <EXT.Inicio dados={"proprio" in loaderData ? loaderData.proprio : undefined} />;
+  return <Materias loaderData={loaderData as Dados} />;
+}
+
+function Materias({ loaderData }: { loaderData: Dados }) {
   const { site } = useSite();
   const { t, to, locale, q } = useT();
   const [lista, setLista] = useState<Lista>(loaderData);

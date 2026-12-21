@@ -2,6 +2,7 @@ import { open } from "./aead";
 import { importKek } from "./aead";
 import { generate, type AiFetch, type AiProvider } from "./ai";
 import { idiomasAtivos } from "./config";
+import { TIPOS_PAGINA, type TipoPagina } from "../app/tipos";
 
 /**
  * Tradução automática do conteúdo (pt → en, it, es) com as chaves de IA do painel.
@@ -56,6 +57,12 @@ export const CAMPOS_TIPO: Record<string, string[]> = {
   apresentacao: ["title", "subtitle", "body"],
   formulario: ["title"],
 };
+/** Campos traduzidos dos itens de um tipo: os do núcleo, os que o tipo da extensão declara, ou título, subtítulo e texto. */
+export function camposTraduzidos(tipo: string, tipos: TipoPagina[] = TIPOS_PAGINA): string[] {
+  if (CAMPOS_TIPO[tipo]) return CAMPOS_TIPO[tipo];
+  const t = tipos.find((x) => x.id === tipo);
+  return t?.itens ? (t.traduzir ?? ["title", "subtitle", "body"]) : [];
+}
 const CAMPOS_PAGINA: Record<string, string[]> = {
   site: ["tagline", "intro"],
   sobre: ["title", "lead", "body"],
@@ -73,7 +80,7 @@ export async function campos(db: D1Database, kind: Kind, ref: string): Promise<R
     nomes = ["title", "excerpt", "body", "resumo_ia"];
   } else if (kind === "item") {
     row = await db.prepare("SELECT i.*, p.tipo AS tipo_pagina FROM items i LEFT JOIN paginas p ON p.id = i.pagina_id WHERE i.id = ? AND i.published = 1").bind(ref).first();
-    nomes = CAMPOS_ITEM[String(row?.kind)] ?? CAMPOS_TIPO[String(row?.tipo_pagina)] ?? [];
+    nomes = CAMPOS_ITEM[String(row?.kind)] ?? camposTraduzidos(String(row?.tipo_pagina));
   } else if (kind === "pagina") {
     const p = await db.prepare("SELECT title, lead, body, opcoes FROM paginas WHERE id = ? AND published = 1").bind(ref).first<Record<string, string>>();
     row = p ? { ...p, fim: (JSON.parse(p.opcoes || "{}") as { fim?: string }).fim ?? "" } : null;

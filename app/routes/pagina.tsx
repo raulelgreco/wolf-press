@@ -3,10 +3,11 @@ import { redirect } from "react-router";
 import type { Route } from "./+types/pagina";
 import { api, ApiError, qLang, tituloSite, type Arquivos, type Item, type Lista, type Pagina, type PropsModelo } from "../api";
 import { comLang, langDoCaminho } from "../i18n";
+import { EXT } from "../extensoes";
 
 type Modulo = { default: ComponentType<PropsModelo> };
 /** Desenho de cada "tipo/modelo" (app/tipos.ts). Carregado sob demanda, como as rotas. */
-export const MODELOS: Record<string, () => Promise<Modulo>> = {
+const NUCLEO: Record<string, () => Promise<Modulo>> = {
   "noticias/reflexoes": () => import("../modelos/noticias"),
   "texto/sobre": () => import("../modelos/sobre"),
   "texto/simples": () => import("../modelos/texto"),
@@ -53,6 +54,12 @@ export const MODELOS: Record<string, () => Promise<Modulo>> = {
   "apresentacao/landing": () => import("../modelos/apresentacao"),
   "formulario/simples": () => import("../modelos/formulario"),
 };
+/** Os desenhos do núcleo e os das extensões (um desenho de extensão pode trocar o do núcleo). */
+export const juntarModelos = (nucleo: Record<string, () => Promise<Modulo>>, ext: Record<string, ComponentType<PropsModelo>> | undefined) => ({
+  ...nucleo,
+  ...Object.fromEntries(Object.entries(ext ?? {}).map(([k, C]) => [k, async (): Promise<Modulo> => ({ default: C })])),
+});
+export const MODELOS = juntarModelos(NUCLEO, EXT.modelos);
 // Modelo desconhecido (ex.: tema antigo) cai no texto simples.
 const PADRAO = "texto/simples";
 const carregados = new Map<string, ComponentType<PropsModelo>>();

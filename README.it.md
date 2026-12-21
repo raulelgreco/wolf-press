@@ -65,7 +65,7 @@ In un sito nuovo, apri **Strumenti → Contenuto dimostrativo** nel pannello. Un
 
 ### Parti proprie di un sito (estensioni)
 
-Ciò che appartiene a un solo sito (una mascotte disegnata, la grafica di una pagina, nomi propri per le sezioni) sta in `extensoes/<nome>/`, fuori dal nucleo. Gli aggiornamenti sostituiscono il nucleo e conservano la cartella `extensoes/`.
+Ciò che appartiene a un solo sito (una mascotte disegnata, la grafica di una pagina, nomi propri per le sezioni) sta in `extensoes/<nome>/`, fuori dal nucleo. Un'estensione può portare disegni di pagina, pagine dei singoli elementi e una home propria; i tipi di pagina propri vanno in `extensoes/tipos.ts`. Gli aggiornamenti sostituiscono il nucleo e conservano la cartella `extensoes/`.
 
 ## Un sito nuovo su Cloudflare
 

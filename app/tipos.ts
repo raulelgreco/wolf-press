@@ -5,6 +5,8 @@
  * Leva 3: vídeos, podcast, links, vagas, cardápio, glossário, documentos, unidades, apresentação e formulário próprio.
  * Leva 2: equipe, serviços, planos, perguntas, depoimentos, eventos, cursos, linha do tempo, institucional e clientes.
  */
+import { TIPOS_EXTRA } from "../extensoes/tipos";
+
 export type Idioma = "pt" | "en" | "it" | "es";
 export type Nomes = Record<Idioma, string>;
 export type Campo = "subtitle" | "place" | "date" | "fim" | "url" | "image" | "galeria" | "arquivo" | "preco" | "botao" | "body" | "categoria" | "tipo" | "destaque" | "video" | "obrigatorio";
@@ -15,6 +17,8 @@ export type TipoPagina = {
   /** false = página sem itens (só texto). paginaPropria = cada item tem endereço /<página>/<item>. */
   itens: false | { nome: Nomes; campos: Partial<Record<Campo, Nomes>>; paginaPropria: boolean };
   modelos: { id: string; nome: Nomes }[];
+  /** Só nos tipos das extensões: campos dos itens que a IA traduz (padrão: título, subtítulo e texto). */
+  traduzir?: string[];
 };
 
 const n = (pt: string, en: string, it: string, es: string): Nomes => ({ pt, en, it, es });
@@ -39,7 +43,7 @@ const C = {
   fim: n("Data final", "End date", "Data di fine", "Fecha final"),
 };
 
-export const TIPOS_PAGINA: TipoPagina[] = [
+const NUCLEO: TipoPagina[] = [
   {
     id: "noticias",
     nome: n("Notícias e blog", "News and blog", "Notizie e blog", "Noticias y blog"),
@@ -414,6 +418,10 @@ export const TIPOS_PAGINA: TipoPagina[] = [
     modelos: [{ id: "formulario", nome: n("Formulário", "Form", "Modulo", "Formulario") }],
   },
 ];
+
+/** Os tipos do núcleo e, depois, os das extensões; um tipo de extensão com id do núcleo é ignorado. */
+export const juntarTipos = (nucleo: TipoPagina[], extras: TipoPagina[]) => [...nucleo, ...extras.filter((t) => !nucleo.some((n) => n.id === t.id))];
+export const TIPOS_PAGINA = juntarTipos(NUCLEO, TIPOS_EXTRA);
 
 /** Páginas criadas pela migração 0020 a partir das seções antigas (as telas antigas do painel gravam por kind). */
 export const PAGINA_DO_KIND = {

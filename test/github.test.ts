@@ -34,6 +34,12 @@ describe("atualização pela cópia no GitHub — plano", () => {
     const p = planejarAtualizacao({ repo: new Map([["a.ts", "a1"], ["package.json", "p-site"]]), novo, base: null });
     expect(p).toEqual({ mudar: ["a.ts"], apagar: [], mantidos: ["package.json"] });
   });
+
+  it("extensoes/tipos.ts: criado se o site ainda não tem, nunca trocado depois", () => {
+    const novo = { "extensoes/tipos.ts": "t2" };
+    expect(planejarAtualizacao({ repo: new Map(), novo, base: null }).mudar).toEqual(["extensoes/tipos.ts"]);
+    expect(planejarAtualizacao({ repo: new Map([["extensoes/tipos.ts", "t-site"]]), novo, base: { "extensoes/tipos.ts": "t1" } })).toEqual({ mudar: [], apagar: [], mantidos: [] });
+  });
 });
 
 describe("atualização pela cópia no GitHub — gravação", () => {

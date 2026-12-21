@@ -4,6 +4,7 @@ import { langDoCaminho } from "../i18n";
 import Projeto from "../modelos/projeto";
 import { ItemPagina } from "../modelos/produtos";
 import { semPagina } from "./pagina";
+import { EXT } from "../extensoes";
 
 /** Página própria de um item (portfólio, produtos, eventos e cursos): o item e, no portfólio, alguns outros da mesma página. */
 export async function clientLoader({ params, request }: Route.ClientLoaderArgs) {
@@ -24,6 +25,8 @@ export function meta({ loaderData, matches }: Route.MetaArgs): { title: string }
 }
 
 export default function ItemDaPagina({ loaderData: { pagina, item, outros } }: Route.ComponentProps) {
+  const Propria = EXT.paginaDoItem?.[pagina.tipo];
+  if (Propria) return <Propria key={item.id} pagina={pagina} it={item} outros={outros} />;
   if (pagina.tipo !== "portfolio") return <ItemPagina key={item.id} pagina={pagina} it={item} />;
   return <Projeto key={item.id} pagina={pagina} it={item} outros={outros} />;
 }

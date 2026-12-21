@@ -22,3 +22,42 @@ describe("textos do núcleo e das extensões", () => {
     expect(DICT_NEUTRO.pt.noticias).toBe("Notícias");
   });
 });
+
+describe("tipos de página e desenhos das extensões", () => {
+  const nomes = { pt: "Obras", en: "Works", it: "Opere", es: "Obras" };
+  const obras = { id: "obras", nome: nomes, descricao: nomes, itens: { nome: nomes, campos: { image: nomes, arquivo: nomes }, paginaPropria: true }, modelos: [{ id: "vitrine", nome: nomes }], traduzir: ["title", "body"] };
+
+  it("sem extensão, o núcleo não traz tipo extra", async () => {
+    const { TIPOS_EXTRA } = await import("../extensoes/tipos");
+    expect(TIPOS_EXTRA).toEqual([]);
+  });
+
+  it("juntarTipos acrescenta os tipos da extensão e nunca troca um do núcleo", async () => {
+    const { juntarTipos, TIPOS_PAGINA } = await import("../app/tipos");
+    const falso = { ...obras, id: "equipe" };
+    const r = juntarTipos(TIPOS_PAGINA, [obras, falso]);
+    expect(r.at(-1)).toBe(obras);
+    expect(r.length).toBe(TIPOS_PAGINA.length + 1);
+    expect(r.find((t) => t.id === "equipe")).toBe(TIPOS_PAGINA.find((t) => t.id === "equipe"));
+  });
+
+  it("camposTraduzidos: lista do núcleo, a do tipo da extensão, ou título, subtítulo e texto", async () => {
+    const { camposTraduzidos } = await import("../worker/traducao");
+    const { TIPOS_PAGINA } = await import("../app/tipos");
+    expect(camposTraduzidos("clientes")).toEqual(["title"]);
+    expect(camposTraduzidos("obras", [...TIPOS_PAGINA, obras])).toEqual(["title", "body"]);
+    expect(camposTraduzidos("obras", [...TIPOS_PAGINA, { ...obras, traduzir: undefined }])).toEqual(["title", "subtitle", "body"]);
+    expect(camposTraduzidos("nao-existe")).toEqual([]);
+  });
+
+  it("juntarModelos: o desenho da extensão entra e pode trocar o do núcleo", async () => {
+    const { juntarModelos } = await import("../app/routes/pagina");
+    const Vitrine = () => null;
+    const Grade = () => null;
+    const nucleo = { "equipe/grade": async () => ({ default: () => null }) };
+    const m = juntarModelos(nucleo, { "obras/vitrine": Vitrine, "equipe/grade": Grade });
+    expect((await m["obras/vitrine"]!()).default).toBe(Vitrine);
+    expect((await m["equipe/grade"]!()).default).toBe(Grade);
+    expect(Object.keys(juntarModelos(nucleo, undefined))).toEqual(["equipe/grade"]);
+  });
+});

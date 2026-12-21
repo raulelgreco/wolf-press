@@ -108,7 +108,7 @@ A demonstração só entra num site **vazio**: se já houver matérias, páginas
 
 ### Peças próprias de um site (extensões)
 
-O que é de um site só (um mascote desenhado, a arte de uma página, nomes próprios para as seções) fica numa pasta `extensoes/<nome>/`, fora do núcleo. O arquivo `extensoes/<nome>/index.tsx` exporta o que a extensão traz (veja o tipo `Extensao` em `app/extensoes.ts`): emblema e mascote embutidos, arte do cartão do Sobre e textos que trocam os do sistema em cada idioma. Sem nenhuma extensão, o Wolf Press funciona com os textos neutros dele. As atualizações trocam o núcleo e preservam a pasta `extensoes/`.
+O que é de um site só (um mascote desenhado, a arte de uma página, nomes próprios para as seções) fica numa pasta `extensoes/<nome>/`, fora do núcleo. O arquivo `extensoes/<nome>/index.tsx` exporta o que a extensão traz (veja o tipo `Extensao` em `app/extensoes.ts`): emblema e mascote embutidos, arte do cartão do Sobre, textos que trocam os do sistema em cada idioma, desenhos de página (`modelos`), a página própria de cada item (`paginaDoItem`) e uma página inicial própria (`Inicio`). Tipos de página próprios (campos dos itens, modelos) ficam em `extensoes/tipos.ts`, que o servidor também lê. Sem nenhuma extensão, o Wolf Press funciona com os textos neutros dele. As atualizações trocam o núcleo e preservam a pasta `extensoes/`.
 
 ## Instalar um site novo na Cloudflare
 
