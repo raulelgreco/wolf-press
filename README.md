@@ -86,6 +86,8 @@ pnpm preview                                           # abre em http://localhos
 
 Entre em `http://localhost:8787/admin` com o e-mail de `ADMIN_EMAIL` (no `wrangler.jsonc`) e a senha criada acima.
 
+No primeiro login, o administrador passa a morar no banco (tabela `users`): dali em diante a senha se troca no painel, em **Usuários → Seu perfil**, e as variáveis `ADMIN_EMAIL` e `ADMIN_PASSWORD_HASH` deixam de valer para o login.
+
 ### Na internet (Cloudflare)
 
 ```bash

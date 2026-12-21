@@ -1,6 +1,8 @@
 // Gera o hash da senha do painel (mesmo formato de worker/password.ts).
 // Uso: pnpm senha            → pergunta a senha e grava em .dev.vars (uso local)
-// Para o site publicado:     pnpm wrangler secret put ADMIN_PASSWORD_HASH  (cole o hash mostrado)
+// Site novo (ninguém entrou ainda): pnpm wrangler secret put ADMIN_PASSWORD_HASH  (cole o hash mostrado);
+// no primeiro login o administrador passa para a tabela users e a senha se troca em Usuários → Seu perfil.
+// Esqueceu a senha de um site que já tem usuário: use o comando SQL mostrado no fim.
 import { webcrypto as crypto } from "node:crypto";
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { createInterface } from "node:readline/promises";
@@ -23,3 +25,4 @@ const hash = `pbkdf2_sha256$100000$${b64url(salt)}$${b64url(new Uint8Array(bits)
 const vars = existsSync(".dev.vars") ? readFileSync(".dev.vars", "utf8").replace(/^ADMIN_PASSWORD_HASH=.*\n?/m, "") : "";
 writeFileSync(".dev.vars", `${vars}ADMIN_PASSWORD_HASH=${hash}\n`);
 console.log("\nGravado em .dev.vars. Hash (para o segredo do site publicado):\n" + hash);
+console.log(`\nSenha esquecida num site que já tem usuário:\npnpm wrangler d1 execute DB --remote --command "UPDATE users SET password_hash = '${hash}' WHERE email = 'SEU-EMAIL'"`);

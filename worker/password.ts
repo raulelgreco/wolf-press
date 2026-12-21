@@ -41,6 +41,13 @@ export async function verifyPassword(password: string, stored: string): Promise<
 }
 
 
+/** Hash novo no formato acima (o mesmo que scripts/hash-password.mjs gera). */
+export async function hashPassword(password: string): Promise<string> {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const b64url = (b: Uint8Array) => btoa(String.fromCharCode(...b)).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
+  return `pbkdf2_sha256$${PBKDF2_ITERATIONS}$${b64url(salt)}$${b64url(await derive(password, salt, PBKDF2_ITERATIONS))}`;
+}
+
 /** Hash fixo usado quando o e-mail não existe, para o login levar o mesmo tempo (anti-enumeração). */
 export const DUMMY_HASH =
   "pbkdf2_sha256$100000$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";

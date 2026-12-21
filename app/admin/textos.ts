@@ -550,6 +550,11 @@ const D = {
   soltarImagensDica: q("JPG, PNG, WebP ou AVIF. Pode enviar várias de uma vez.", "JPG, PNG, WebP or AVIF. You can upload several at once.", "JPG, PNG, WebP o AVIF. Puoi caricarne diverse insieme.", "JPG, PNG, WebP o AVIF. Puedes subir varias a la vez."),
   idiomaDoPainelDica: q("Só muda o painel. As matérias continuam sendo escritas em português e o site traduz sozinho.", "Only changes the dashboard. Posts are still written in Portuguese and the site translates them automatically.", "Cambia solo la bacheca. Gli articoli si scrivono sempre in portoghese e il sito li traduce da solo.", "Solo cambia el escritorio. Las entradas se siguen escribiendo en portugués y el sitio las traduce solo."),
   sessoes: q("Sessões", "Sessions", "Sessioni", "Sesiones"),
+  trocarSenha: q("Trocar a senha", "Change password", "Cambia password", "Cambiar la contraseña"),
+  trocarSenhaDica: q("Use 12 caracteres ou mais. Ao trocar, os outros aparelhos saem do painel.", "Use 12 characters or more. Other devices are signed out when you change it.", "Usa 12 caratteri o più. Cambiandola, gli altri dispositivi escono dal pannello.", "Usa 12 caracteres o más. Al cambiarla, los otros dispositivos salen del panel."),
+  senhaAtual: q("Senha atual", "Current password", "Password attuale", "Contraseña actual"),
+  senhaNova: q("Senha nova", "New password", "Nuova password", "Contraseña nueva"),
+  senhaTrocada: q("Senha trocada.", "Password changed.", "Password cambiata.", "Contraseña cambiada."),
 
   // ---------- painel inicial ----------
   mostrarBloco: q("Mostrar bloco", "Expand panel", "Espandi riquadro", "Mostrar bloque"),

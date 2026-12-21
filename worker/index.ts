@@ -5,7 +5,8 @@ import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { z } from "zod";
 import { b64url } from "./b64";
 import { detectImage, MAX_IMAGE_BYTES } from "./image";
-import { DUMMY_HASH, verifyPassword } from "./password";
+import { hashPassword, verifyPassword } from "./password";
+import { entrar, usuarioDaSessao } from "./usuarios";
 import { seal, importKek } from "./aead";
 import { PROVIDERS, testConnection, type AiProvider } from "./ai";
 import { aplicar, invalidar, pendentes, rodarPendentes, traduzirTudo, type Kind as TKind } from "./traducao";
@@ -363,16 +364,13 @@ app.post("/auth/login", async (c) => {
   if (data instanceof Response) return data;
   if (await limited(c, "login", 5, 15 * 60_000))
     return fail(c, 429, "Muitas tentativas. Espere 15 minutos e tente de novo.");
-  const hash = c.env.ADMIN_PASSWORD_HASH ?? "";
-  const emailOk = data.email.toLowerCase() === c.env.ADMIN_EMAIL.toLowerCase();
-  // Sempre verifica um hash (mesmo inválido) para o tempo de resposta não revelar o e-mail.
-  const passOk = await verifyPassword(data.password, emailOk && hash ? hash : DUMMY_HASH);
-  if (!emailOk || !passOk || !hash) return fail(c, 401, "E-mail ou senha incorretos");
+  const usuario = await entrar(c.env.DB, c.env, data.email, data.password);
+  if (!usuario) return fail(c, 401, "E-mail ou senha incorretos");
   await c.env.DB.prepare("DELETE FROM hits WHERE kind = 'login' AND ip = ?").bind(ip(c)).run();
   await c.env.DB.prepare("DELETE FROM sessions WHERE expires_at < ?").bind(now()).run();
   const token = newToken();
-  await c.env.DB.prepare("INSERT INTO sessions (token_hash, expires_at) VALUES (?, ?)")
-    .bind(await sha256(token), new Date(Date.now() + 14 * DAY).toISOString())
+  await c.env.DB.prepare("INSERT INTO sessions (token_hash, expires_at, user_id) VALUES (?, ?, ?)")
+    .bind(await sha256(token), new Date(Date.now() + 14 * DAY).toISOString(), usuario.id)
     .run();
   setCookie(c, SESSION, token, { path: "/", secure: true, httpOnly: true, sameSite: "Lax", maxAge: 14 * 86_400 });
   return c.json({ ok: true });
@@ -380,7 +378,11 @@ app.post("/auth/login", async (c) => {
 
 const hasSession = (c: Ctx) => sessaoValida(c.env.DB, getCookie(c, SESSION));
 
-app.get("/auth/me", async (c) => c.json((await hasSession(c)) ? { admin: true, email: c.env.ADMIN_EMAIL } : { admin: false }));
+app.get("/auth/me", async (c) => {
+  if (!(await hasSession(c))) return c.json({ admin: false });
+  const u = await usuarioDaSessao(c.env.DB, await sha256(getCookie(c, SESSION) ?? ""));
+  return c.json({ admin: true, email: u?.email ?? c.env.ADMIN_EMAIL });
+});
 
 app.post("/auth/logout", async (c) => {
   const token = getCookie(c, SESSION);
@@ -400,6 +402,22 @@ app.post("/auth/logout-all", async (c) => {
 const requireAdmin: MiddlewareHandler<AppEnv> = async (c, next) =>
   (await hasSession(c)) ? next() : fail(c, 401, "Entre no painel para continuar");
 app.use("/admin/*", requireAdmin);
+
+// Trocar a senha: confere a atual; a sessão de quem trocou continua e as outras saem.
+app.put("/admin/senha", async (c) => {
+  const data = await body(c, z.object({ atual: z.string().min(1).max(200), nova: z.string().min(12, "A senha nova precisa de 12 caracteres ou mais").max(200) }));
+  if (data instanceof Response) return data;
+  const tokenHash = await sha256(getCookie(c, SESSION) ?? "");
+  const u = await usuarioDaSessao(c.env.DB, tokenHash);
+  const linha = u && (await c.env.DB.prepare("SELECT password_hash FROM users WHERE id = ?").bind(u.id).first<{ password_hash: string }>());
+  if (!u || !linha) return fail(c, 400, "Entre de novo no painel e tente outra vez");
+  if (!(await verifyPassword(data.atual, linha.password_hash))) return fail(c, 400, "A senha atual não confere");
+  await c.env.DB.batch([
+    c.env.DB.prepare("UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?").bind(await hashPassword(data.nova), now(), u.id),
+    c.env.DB.prepare("DELETE FROM sessions WHERE token_hash != ?").bind(tokenHash),
+  ]);
+  return c.json({ ok: true });
+});
 
 app.get("/admin/posts", async (c) => {
   const { results } = await c.env.DB.prepare(
