@@ -5,7 +5,9 @@ import { index, layout, route, type RouteConfig } from "@react-router/dev/routes
 const publicas = (p: "" | "en" | "it" | "es") => {
   const c = (caminho: string) => (p ? `${p}/${caminho}` : caminho);
   const id = (nome: string) => (p ? `${nome}-${p}` : nome);
+  const conta = p ? [] : [route("conta", "routes/conta.tsx", { id: "conta" }), route("conta/entrar", "routes/conta.tsx", { id: "conta-entrar" })];
   return [
+    ...conta,
     p ? route(p, "routes/home.tsx", { id: id("home") }) : index("routes/home.tsx"),
     route(c("materias/:slug"), "routes/materia.tsx", { id: id("materia") }),
     route(c("busca"), "routes/busca.tsx", { id: id("busca") }),

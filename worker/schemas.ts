@@ -76,7 +76,7 @@ export const ItemInput = z.object({
 });
 
 /** Endereços que pertencem ao sistema e não podem virar página. */
-export const RESERVADOS = ["admin", "api", "materias", "categorias", "busca", "en", "it", "es", "pt", "assets", "instalar", "sitemap", "robots"];
+export const RESERVADOS = ["admin", "api", "materias", "categorias", "busca", "en", "it", "es", "pt", "assets", "instalar", "sitemap", "robots", "conta"];
 const slugPagina = z
   .string()
   .trim()
