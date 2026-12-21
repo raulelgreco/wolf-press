@@ -129,7 +129,8 @@ export function textoDoBloco(html: string, p: number) {
 }
 
 // ---------- Word devolvido ao autor com grifos amarelos e comentários de verdade ----------
-export type NotaWord = { p: number; inicio: number; fim: number; comentario: string; autor: string };
+export type NotaWord = { p: number; inicio: number; fim: number; comentario: string; autor: string; tipo?: string; sugestao?: string; estado?: string; respostas?: { autor: string; texto: string }[] };
+type Marca = { id: number; inicio: number; fim: number; troca: boolean; sugestao: string; autor: string; ids: number[] };
 const NS_W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 // Ordem dos itens de formatação que o Word exige: o grifo vem antes destes.
 const DEPOIS_DO_GRIFO = ["u", "effect", "bdr", "shd", "fitText", "vertAlign", "rtl", "cs", "em", "lang", "eastAsianLayout", "specVanish", "oMath", "rPrChange"];
@@ -144,21 +145,34 @@ function grifar(rPr: string) {
 }
 
 /** Um parágrafo com os trechos comentados: corta os pedaços de texto nas posições, grifa e põe as marcas do comentário. */
-function comentarParagrafo(px: string, notas: { id: number; inicio: number; fim: number }[]) {
+function comentarParagrafo(px: string, notas: Marca[], data = "", aplicar = false) {
   let pos = 0;
+  let rev = 900_000; // ids das alterações controladas (não podem repetir os dos comentários)
+  const inseridas = new Set<number>();
+  const comentadas = notas.filter((n) => n.ids.length);
+  const trocas = notas.filter((n) => n.troca);
+  const quem = (n: Marca) => `w:id="${rev++}" w:author="${attr(n.autor)}" w:date="${data}"`;
+  const texto = (t: string) => `<w:t xml:space="preserve">${esc(t)}</w:t>`;
+  // Inclusão sugerida que cai na posição b (depois do trecho excluído, se houver).
+  const incluir = (b: number, rp: string, abre: string) =>
+    trocas
+      .filter((n) => n.fim === b && n.sugestao && !inseridas.has(n.id))
+      .map((n) => (inseridas.add(n.id), aplicar ? `${abre}${rp}${texto(n.sugestao)}</w:r>` : `<w:ins ${quem(n)}>${abre}${rp}${texto(n.sugestao)}</w:r></w:ins>`))
+      .join("");
   const abertas = new Set<number>();
   const fechadas = new Set<number>();
   const inicio = (a: number) =>
-    notas
+    comentadas
       .filter((n) => n.inicio === a && !abertas.has(n.id))
-      .map((n) => (abertas.add(n.id), `<w:commentRangeStart w:id="${n.id}"/>`))
+      .map((n) => (abertas.add(n.id), n.ids.map((i) => `<w:commentRangeStart w:id="${i}"/>`).join("")))
       .join("");
   const fim = (b: number) =>
-    notas
+    comentadas
       .filter((n) => n.fim === b && abertas.has(n.id) && !fechadas.has(n.id))
-      .map((n) => (fechadas.add(n.id), `<w:commentRangeEnd w:id="${n.id}"/><w:r><w:commentReference w:id="${n.id}"/></w:r>`))
+      .map((n) => (fechadas.add(n.id), n.ids.map((i) => `<w:commentRangeEnd w:id="${i}"/><w:r><w:commentReference w:id="${i}"/></w:r>`).join("")))
       .join("");
-  const grifado = (a: number, b: number) => notas.some((n) => n.inicio <= a && b <= n.fim);
+  const grifado = (a: number, b: number) => notas.some((n) => !n.troca && n.inicio <= a && b <= n.fim);
+  const excluida = (a: number, b: number) => trocas.find((n) => n.inicio < n.fim && n.inicio <= a && b <= n.fim);
   let saida = px.replace(/<w:r[ >][\s\S]*?<\/w:r>/g, (run) => {
     const abre = run.match(/^<w:r(?:\s[^>]*)?>/)![0];
     const rPr = run.match(/<w:rPr>[\s\S]*?<\/w:rPr>/)?.[0] ?? "";
@@ -177,11 +191,15 @@ function comentarParagrafo(px: string, notas: { id: number; inicio: number; fim:
         continue;
       }
       const cortes = [...new Set([pos, pos + texto.length, ...notas.flatMap((n) => [n.inicio, n.fim]).filter((x) => x > pos && x < pos + texto.length)])].sort((a, b) => a - b);
+      if (pos === 0) out += incluir(0, rPr, abre);
       for (let k = 0; k < cortes.length - 1; k++) {
         const a = cortes[k]!;
         const b = cortes[k + 1]!;
-        const parte = tok === "<w:tab/>" ? tok : `<w:t xml:space="preserve">${esc(texto.slice(a - pos, b - pos))}</w:t>`;
-        out += inicio(a) + pedaco(parte, grifado(a, b) ? grifar(rPr) : rPr) + fim(b);
+        const del = excluida(a, b);
+        const trecho = texto.slice(a - pos, b - pos);
+        const parte = tok === "<w:tab/>" ? tok : del ? `<w:delText xml:space="preserve">${esc(trecho)}</w:delText>` : `<w:t xml:space="preserve">${esc(trecho)}</w:t>`;
+        const run = del && aplicar ? "" : del ? `<w:del ${quem(del)}>${pedaco(parte)}</w:del>` : pedaco(parte, grifado(a, b) ? grifar(rPr) : rPr);
+        out += inicio(a) + run + incluir(b, rPr, abre) + fim(b);
       }
       pos += texto.length;
     }
@@ -190,53 +208,110 @@ function comentarParagrafo(px: string, notas: { id: number; inicio: number; fim:
     return out;
   });
   // Segurança: comentário cuja posição não foi achada fica no fim do parágrafo (o Word não aceita comentário solto).
-  const faltam = notas.map((n) => (abertas.has(n.id) ? "" : `<w:commentRangeStart w:id="${n.id}"/>`) + (fechadas.has(n.id) ? "" : `<w:commentRangeEnd w:id="${n.id}"/><w:r><w:commentReference w:id="${n.id}"/></w:r>`)).join("");
+  const faltam = comentadas
+    .map((n) => (abertas.has(n.id) ? "" : n.ids.map((i) => `<w:commentRangeStart w:id="${i}"/>`).join("")) + (fechadas.has(n.id) ? "" : n.ids.map((i) => `<w:commentRangeEnd w:id="${i}"/><w:r><w:commentReference w:id="${i}"/></w:r>`).join("")))
+    .join("");
   if (faltam) saida = saida.replace(/<\/w:p>$/, `${faltam}</w:p>`);
   return saida;
 }
 
-/** Word com os comentários dos organizadores (grifo amarelo no trecho + balão de comentário). */
-export function comentarDocx(bytes: Uint8Array, notas: NotaWord[], data: string): Uint8Array {
+const lerZip = (bytes: Uint8Array) => {
   let total = 0;
-  const todos = unzipSync(bytes, {
+  return unzipSync(bytes, {
     filter: (f) => {
       total += f.originalSize;
       if (total > 100_000_000) throw new Error("arquivo grande demais");
       return true;
     },
   });
+};
+
+/** Troca os parágrafos marcados (do fim para o começo, para as posições não andarem). */
+function marcarDoc(doc: string, posicoes: Map<number, [number, number]>, marcas: (Marca & { p: number })[], data: string, aplicar: boolean) {
+  let novo = doc;
+  const blocos = [...new Set(marcas.map((n) => n.p))].sort((a, b) => posicoes.get(b)![0] - posicoes.get(a)![0]);
+  for (const p of blocos) {
+    const [a, b] = posicoes.get(p)!;
+    novo = novo.slice(0, a) + comentarParagrafo(novo.slice(a, b), marcas.filter((n) => n.p === p), data, aplicar) + novo.slice(b);
+  }
+  return novo;
+}
+const valida = (posicoes: Map<number, [number, number]>) => (n: NotaWord) => posicoes.has(n.p) && (n.tipo === "troca" ? n.inicio <= n.fim && (n.inicio < n.fim || !!n.sugestao) : n.inicio < n.fim);
+
+/** Word com a revisão dos organizadores: grifo amarelo + balão de comentário (com respostas) e sugestões como alterações controladas. */
+export function comentarDocx(bytes: Uint8Array, notas: NotaWord[], data: string): Uint8Array {
+  const todos = lerZip(bytes);
   const td = new TextDecoder();
   const te = new TextEncoder();
   const { doc, posicoes } = ler(bytes);
-  const antigos = todos["word/comments.xml"] ? td.decode(todos["word/comments.xml"]) : "";
+  let antigos = todos["word/comments.xml"] ? td.decode(todos["word/comments.xml"]) : "";
   let id = Math.max(-1, ...[...antigos.matchAll(/<w:comment [^>]*w:id="(\d+)"/g)].map((m) => Number(m[1]))) + 1;
-  const validas = notas.filter((n) => posicoes.has(n.p) && n.inicio < n.fim).map((n) => ({ ...n, id: id++ }));
+  // Recusadas não vão para o Word; troca sem comentário nem resposta não precisa de balão.
+  const validas = notas.filter((n) => n.estado !== "recusada").filter(valida(posicoes));
   if (!validas.length) return bytes;
-
-  let novo = doc;
-  const blocos = [...new Set(validas.map((n) => n.p))].sort((a, b) => posicoes.get(b)![0] - posicoes.get(a)![0]); // do fim para o começo
-  for (const p of blocos) {
-    const [a, b] = posicoes.get(p)!;
-    novo = novo.slice(0, a) + comentarParagrafo(novo.slice(a, b), validas.filter((n) => n.p === p)) + novo.slice(b);
-  }
+  type Bal = { id: number; autor: string; texto: string; pai?: number };
+  const baloes: Bal[] = [];
+  const marcas = validas.map((n) => {
+    const troca = n.tipo === "troca";
+    const resp = n.respostas ?? [];
+    const ids: number[] = [];
+    if (!troca || n.comentario || resp.length) {
+      const pai = id++;
+      ids.push(pai);
+      baloes.push({ id: pai, autor: n.autor, texto: n.comentario || (n.sugestao ? `Sugestão: ${n.sugestao}` : "Sugestão: excluir o trecho") });
+      for (const r of resp) {
+        ids.push(id);
+        baloes.push({ id: id++, autor: r.autor, texto: r.texto, pai });
+      }
+    }
+    return { id: ids[0] ?? -1 - baloes.length - Math.random(), p: n.p, inicio: n.inicio, fim: n.fim, troca, sugestao: troca ? (n.sugestao ?? "") : "", autor: n.autor, ids };
+  });
+  const novo = marcarDoc(doc, posicoes, marcas, data, false);
   const iniciais = (s: string) => s.split(/\s+/).filter(Boolean).slice(0, 3).map((w) => w[0]!.toUpperCase()).join("") || "O";
-  const itens = validas
-    .map(
-      (n) =>
+  const paraId = (i: number) => (0x10000000 + i).toString(16).toUpperCase();
+  const itens = baloes
+    .map((n) => {
+      const linhas = n.texto.split("\n");
+      return (
         `<w:comment w:id="${n.id}" w:author="${attr(n.autor)}" w:date="${data}" w:initials="${attr(iniciais(n.autor))}">` +
-        n.comentario.split("\n").map((l) => `<w:p><w:r><w:t xml:space="preserve">${esc(l)}</w:t></w:r></w:p>`).join("") +
-        "</w:comment>",
-    )
+        linhas.map((l, k) => `<w:p${k === linhas.length - 1 ? ` w14:paraId="${paraId(n.id)}"` : ""}><w:r><w:t xml:space="preserve">${esc(l)}</w:t></w:r></w:p>`).join("") +
+        "</w:comment>"
+      );
+    })
     .join("");
-  const comentarios = antigos ? antigos.replace("</w:comments>", `${itens}</w:comments>`) : `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:comments xmlns:w="${NS_W}">${itens}</w:comments>`;
+  const NS_W14 = 'xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml"';
+  if (antigos && !antigos.includes("xmlns:w14=")) antigos = antigos.replace(/<w:comments\b/, `<w:comments ${NS_W14}`);
+  const comentarios = antigos ? antigos.replace("</w:comments>", `${itens}</w:comments>`) : `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:comments xmlns:w="${NS_W}" ${NS_W14}>${itens}</w:comments>`;
+  // Respostas em fio, como no Word (commentsExtended liga cada resposta ao balão de origem).
+  const ext = baloes.map((n) => `<w15:commentEx w15:paraId="${paraId(n.id)}"${n.pai !== undefined ? ` w15:paraIdParent="${paraId(n.pai)}"` : ""} w15:done="0"/>`).join("");
+  const EXT = "word/commentsExtended.xml";
+  const antigoExt = todos[EXT] ? td.decode(todos[EXT]) : "";
+  const extXml = antigoExt
+    ? antigoExt.replace("</w15:commentsEx>", `${ext}</w15:commentsEx>`)
+    : `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w15:commentsEx xmlns:w15="http://schemas.microsoft.com/office/word/2012/wordml">${ext}</w15:commentsEx>`;
 
   const REL = "word/_rels/document.xml.rels";
   let rels = todos[REL] ? td.decode(todos[REL]) : '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"></Relationships>';
   if (!/Target="comments\.xml"/.test(rels))
     rels = rels.replace("</Relationships>", '<Relationship Id="rIdWolfComentarios" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments" Target="comments.xml"/></Relationships>');
+  if (!/Target="commentsExtended\.xml"/.test(rels))
+    rels = rels.replace("</Relationships>", '<Relationship Id="rIdWolfComentariosExt" Type="http://schemas.microsoft.com/office/2011/relationships/commentsExtended" Target="commentsExtended.xml"/></Relationships>');
   let tipos = td.decode(todos["[Content_Types].xml"] ?? new Uint8Array());
   if (!tipos.includes('PartName="/word/comments.xml"'))
     tipos = tipos.replace("</Types>", '<Override PartName="/word/comments.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.comments+xml"/></Types>');
+  if (!tipos.includes('PartName="/word/commentsExtended.xml"'))
+    tipos = tipos.replace("</Types>", '<Override PartName="/word/commentsExtended.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.commentsExtended+xml"/></Types>');
 
-  return zipSync({ ...todos, "word/document.xml": te.encode(novo), "word/comments.xml": te.encode(comentarios), [REL]: te.encode(rels), "[Content_Types].xml": te.encode(tipos) });
+  return zipSync({ ...todos, "word/document.xml": te.encode(novo), "word/comments.xml": te.encode(comentarios), [EXT]: te.encode(extXml), [REL]: te.encode(rels), "[Content_Types].xml": te.encode(tipos) });
+}
+
+/** Nova versão do Word com as sugestões aceitas já aplicadas (sem marcas de revisão nem comentários). */
+export function aplicarTrocasDocx(bytes: Uint8Array, trocas: NotaWord[]): Uint8Array {
+  const { doc, posicoes } = ler(bytes);
+  const marcas = trocas
+    .filter((n) => n.tipo === "troca")
+    .filter(valida(posicoes))
+    .map((n, k) => ({ id: -1 - k, p: n.p, inicio: n.inicio, fim: n.fim, troca: true, sugestao: n.sugestao ?? "", autor: n.autor, ids: [] }));
+  if (!marcas.length) return bytes;
+  return zipSync({ ...lerZip(bytes), "word/document.xml": new TextEncoder().encode(marcarDoc(doc, posicoes, marcas, "", true)) });
 }
