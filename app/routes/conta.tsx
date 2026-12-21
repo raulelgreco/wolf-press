@@ -7,7 +7,7 @@ import { api, ApiError, fmtData, tituloSite } from "../api";
 
 type Estado = { ativo: boolean; google: boolean; conta: { id: string; email: string; nome: string } | null };
 type MeuTexto = { id: string; titulo: string; situacao: string; enviado: string; chamada: string };
-type Organizo = { id: string; titulo: string; prazo: string; submissoes: { id: string; titulo: string; situacao: string; enviado: string; autor: string; email: string; pagamento: string | null }[] };
+type Organizo = { id: string; titulo: string; prazo: string; submissoes: { id: string; titulo: string; situacao: string; enviado: string; autor: string; email: string; pagamento: string | null; noLivro: boolean }[] };
 export const SITUACAO: Record<string, string> = {
   enviado: "Aguardando avaliação",
   recusado: "Recusado",
@@ -154,13 +154,14 @@ function MinhaArea({ conta, meus, organizo }: { conta: NonNullable<Estado["conta
                     <span className="font-semibold text-terra-escura">{s.titulo}</span>
                     <span className="text-sm text-terra">
                       {s.autor || s.email} · {dia(s.enviado)} · {SITUACAO[s.situacao] ?? s.situacao}
-                      {s.situacao === "aprovado" && (s.pagamento === "pago" ? " · pago" : " · pagamento pendente")}
+                      {s.situacao === "aprovado" && (s.pagamento === "pago" ? " · pago" : !s.noLivro && " · pagamento pendente")}
                     </span>
                   </Link>
                 </li>
               ))}
             </ul>
           )}
+          {ch.submissoes.some((s) => s.noLivro) && <MontarLivro chamada={ch} />}
         </section>
       ))}
 
@@ -222,5 +223,117 @@ function MinhaArea({ conta, meus, organizo }: { conta: NonNullable<Estado["conta
         )}
       </div>
     </>
+  );
+}
+
+/** Livro final: ordem dos textos prontos (aprovados e pagos), artigo dos organizadores, nota e prefácio; baixa o Word. */
+function MontarLivro({ chamada }: { chamada: Organizo }) {
+  const prontos = chamada.submissoes.filter((s) => s.noLivro);
+  const [aberto, setAberto] = useState(false);
+  const [ordem, setOrdem] = useState(() => prontos.map((s) => s.id));
+  const [nosso, setNosso] = useState(false);
+  const [fase, setFase] = useState<"" | "gerando">("");
+  const [erro, setErro] = useState("");
+  const lista = nosso ? (ordem.includes("organizadores") ? ordem : ["organizadores", ...ordem]) : ordem.filter((id) => id !== "organizadores");
+  const nomeDe = (id: string) => (id === "organizadores" ? "Artigo dos organizadores" : (prontos.find((s) => s.id === id)?.titulo ?? id));
+  const mover = (i: number, d: -1 | 1) => {
+    const n = [...lista];
+    [n[i], n[i + d]] = [n[i + d]!, n[i]!];
+    setOrdem(n);
+  };
+  async function gerar(ev: FormEvent<HTMLFormElement>) {
+    ev.preventDefault();
+    const f = new FormData(ev.currentTarget);
+    const dados = Object.fromEntries(["subtitulo", "organizadores", "nota", "prefacio", "tituloOrganizadores", "autoresOrganizadores"].map((k) => [k, String(f.get(k) ?? "")]));
+    const envio = new FormData();
+    envio.set("dados", JSON.stringify({ ...dados, ordem: lista }));
+    const arq = f.get("arquivo");
+    if (nosso && arq instanceof File && arq.size) envio.set("arquivo", arq);
+    setFase("gerando");
+    setErro("");
+    try {
+      const r = await fetch(`/api/conta/organizacao/${encodeURIComponent(chamada.id)}/livro`, { method: "POST", body: envio, credentials: "same-origin" });
+      if (!r.ok) throw new Error(((await r.json().catch(() => null)) as { erro?: string } | null)?.erro ?? "Não foi possível gerar o livro.");
+      const url = URL.createObjectURL(await r.blob());
+      const a = Object.assign(document.createElement("a"), { href: url, download: `${chamada.titulo}.docx` });
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : "Não foi possível gerar o livro.");
+    } finally {
+      setFase("");
+    }
+  }
+  if (!aberto)
+    return (
+      <button type="button" className="btn btn-ghost mt-6 w-fit" onClick={() => setAberto(true)}>
+        Montar o livro em Word ({prontos.length} {prontos.length === 1 ? "texto pronto" : "textos prontos"})
+      </button>
+    );
+  const rotulo = "text-sm font-medium text-terra/80";
+  return (
+    <form onSubmit={gerar} className="mt-6 grid gap-5 rounded-[1.5rem] bg-lima/30 p-6">
+      <h3 className="text-xl font-bold text-terra-escura">Montar o livro</h3>
+      <p className="text-terra">Entram os textos aprovados{chamada.submissoes.some((s) => s.pagamento) ? " e pagos" : ""}, na última versão. Arrume a ordem; o Word sai com folha de rosto, sumário, nota, prefácio e capítulos.</p>
+      <label className="flex items-center gap-2">
+        <input type="checkbox" checked={nosso} onChange={(e) => setNosso(e.target.checked)} />
+        <span>Incluir um artigo dos organizadores</span>
+      </label>
+      {nosso && (
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="grid gap-1">
+            <span className={rotulo}>Título do artigo</span>
+            <input name="tituloOrganizadores" className="campo" maxLength={300} />
+          </label>
+          <label className="grid gap-1">
+            <span className={rotulo}>Autores do artigo</span>
+            <input name="autoresOrganizadores" className="campo" maxLength={500} />
+          </label>
+          <label className="grid gap-1 sm:col-span-2">
+            <span className={rotulo}>Arquivo em Word (.docx)</span>
+            <input name="arquivo" type="file" required accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" />
+          </label>
+        </div>
+      )}
+      <div className="grid gap-1">
+        <span className={rotulo}>Ordem dos capítulos</span>
+        <ol className="border-t border-linha">
+          {lista.map((id, i) => (
+            <li key={id} className="flex items-center gap-3 border-b border-linha py-2">
+              <span className="w-6 text-right text-terra">{i + 1}.</span>
+              <span className="flex-1 text-terra-escura">{nomeDe(id)}</span>
+              <button type="button" className="btn btn-ghost px-3 py-1" disabled={i === 0} onClick={() => mover(i, -1)} aria-label={`Subir ${nomeDe(id)}`}>
+                ↑
+              </button>
+              <button type="button" className="btn btn-ghost px-3 py-1" disabled={i === lista.length - 1} onClick={() => mover(i, 1)} aria-label={`Descer ${nomeDe(id)}`}>
+                ↓
+              </button>
+            </li>
+          ))}
+        </ol>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="grid gap-1">
+          <span className={rotulo}>Subtítulo do livro (se houver)</span>
+          <input name="subtitulo" className="campo" maxLength={300} />
+        </label>
+        <label className="grid gap-1">
+          <span className={rotulo}>Nomes dos organizadores</span>
+          <input name="organizadores" className="campo" maxLength={500} />
+        </label>
+      </div>
+      <label className="grid gap-1">
+        <span className={rotulo}>Nota dos organizadores (pode deixar para escrever no Word)</span>
+        <textarea name="nota" className="campo min-h-32" maxLength={50000} />
+      </label>
+      <label className="grid gap-1">
+        <span className={rotulo}>Prefácio (pode deixar para escrever no Word)</span>
+        <textarea name="prefacio" className="campo min-h-32" maxLength={50000} />
+      </label>
+      <button type="submit" className="btn btn-lima w-fit" disabled={fase === "gerando"}>
+        {fase === "gerando" ? "Gerando…" : "Gerar o livro em Word"}
+      </button>
+      {erro && <p className="text-[#b3402e]">{erro}</p>}
+    </form>
   );
 }
