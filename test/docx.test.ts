@@ -1,6 +1,6 @@
-import { strToU8, zipSync } from "fflate";
+import { strToU8, unzipSync, zipSync } from "fflate";
 import { describe, expect, it } from "vitest";
-import { docxParaHtml, ehDocx } from "../worker/docx";
+import { comentarDocx, docxParaHtml, ehDocx, textoDoBloco } from "../worker/docx";
 
 const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
 const p = (conteudo: string, props = "") => `<w:p>${props ? `<w:pPr>${props}</w:pPr>` : ""}${conteudo}</w:p>`;
@@ -52,5 +52,56 @@ describe("Word para leitura", () => {
     expect(ehDocx(montarDocx(p(r("x"))))).toBe(true);
     expect(ehDocx(strToU8("%PDF-1.4 ..."))).toBe(false);
     expect(ehDocx(zipSync({ "a.txt": strToU8("oi") }))).toBe(false);
+  });
+});
+
+describe("Word devolvido com grifos e comentários", () => {
+  const ler = (z: Uint8Array, nome: string) => new TextDecoder().decode(unzipSync(z)[nome]);
+  const base = () =>
+    zipSync({
+      "[Content_Types].xml": strToU8('<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/></Types>'),
+      "word/_rels/document.xml.rels": strToU8('<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"></Relationships>'),
+      "word/document.xml": strToU8(
+        `<w:document ${W}><w:body>` +
+          p(r("Título"), '<w:pStyle w:val="Heading1"/>') +
+          p(r("Texto ") + r("forte &amp; claro", '<w:b/><w:u w:val="single"/>') + r(" fim.")) +
+          "<w:sectPr/></w:body></w:document>",
+      ),
+    });
+
+  it("o texto do bloco (sem as notas de rodapé) é o que o navegador seleciona", () => {
+    const html = '<p data-p="0">A<sup>[1]</sup> &amp; <strong>B</strong><br>C</p><p data-p="1">x</p>';
+    expect(textoDoBloco(html, 0)).toBe("A & BC");
+    expect(textoDoBloco(html, 1)).toBe("x");
+    expect(textoDoBloco(html, 9)).toBeNull();
+  });
+
+  it("marca o trecho em amarelo, liga o comentário ao trecho e o texto continua o mesmo", () => {
+    // "Texto forte & claro fim." → "forte & cl" = 6..16
+    const z = comentarDocx(base(), [{ p: 1, inicio: 6, fim: 16, comentario: "Explique melhor", autor: "Org Teste" }], "2026-12-21T10:00:00Z");
+    const doc = ler(z, "word/document.xml");
+    expect(doc).toContain('<w:commentRangeStart w:id="0"/>');
+    expect(doc).toContain('<w:commentRangeEnd w:id="0"/><w:r><w:commentReference w:id="0"/></w:r>');
+    // trecho grifado: amarelo antes do sublinhado (ordem que o Word exige)
+    expect(doc).toContain('<w:rPr><w:b/><w:highlight w:val="yellow"/><w:u w:val="single"/></w:rPr><w:t xml:space="preserve">forte &amp; cl</w:t>');
+    expect(doc).toContain('<w:t xml:space="preserve">aro</w:t>');
+    expect(doc.indexOf("commentRangeStart")).toBeLessThan(doc.indexOf(">forte"));
+    expect(doc.indexOf("commentRangeEnd")).toBeGreaterThan(doc.indexOf(">forte"));
+    const com = ler(z, "word/comments.xml");
+    expect(com).toContain('<w:comment w:id="0" w:author="Org Teste" w:date="2026-12-21T10:00:00Z" w:initials="OT">');
+    expect(com).toContain("Explique melhor");
+    expect(ler(z, "word/_rels/document.xml.rels")).toContain('Target="comments.xml"');
+    expect(ler(z, "[Content_Types].xml")).toContain('PartName="/word/comments.xml"');
+    expect(docxParaHtml(z)).toBe(docxParaHtml(base()));
+  });
+
+  it("comentário já existente no Word do autor é mantido; os novos vêm depois", () => {
+    const um = comentarDocx(base(), [{ p: 0, inicio: 0, fim: 6, comentario: "Primeiro", autor: "A" }], "2026-12-21T10:00:00Z");
+    const dois = comentarDocx(um, [{ p: 1, inicio: 0, fim: 5, comentario: "Segundo", autor: "B" }], "2026-12-21T11:00:00Z");
+    const com = ler(dois, "word/comments.xml");
+    expect(com).toContain('w:id="0"');
+    expect(com).toContain('<w:comment w:id="1"');
+    expect(ler(dois, "word/_rels/document.xml.rels").match(/comments\.xml/g)).toHaveLength(1);
+    expect(ler(dois, "[Content_Types].xml").match(/comments\.xml/g)).toHaveLength(1);
   });
 });

@@ -3,7 +3,7 @@
  * tabelas e notas de rodapé; cada bloco leva data-p (número) para os grifos do organizador acharem o lugar.
  * shortcut: lê o XML com expressões regulares (sem tabela dentro de tabela nem imagens); trocar por um leitor de XML se os textos reais pedirem.
  */
-import { unzipSync } from "fflate";
+import { unzipSync, zipSync } from "fflate";
 
 const MAX_XML = 20_000_000; // proteção contra arquivo compactado que "explode" ao abrir
 
@@ -24,12 +24,17 @@ const decodificar = (s: string) => s.replace(/&(#x?[0-9a-f]+|\w+);/gi, (m, e: st
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const ligado = (rPr: string, tag: "b" | "i") => new RegExp(`<w:${tag}(?: w:val="(?:true|1|on)")?\\s*/>`).test(rPr);
 
-export function docxParaHtml(bytes: Uint8Array): string {
+export const docxParaHtml = (bytes: Uint8Array) => ler(bytes).html;
+
+/** Lê o Word: HTML de leitura, o XML do documento e onde fica cada bloco numerado (data-p) dentro dele. */
+function ler(bytes: Uint8Array) {
   const arq = abrir(bytes);
   if (!arq) throw new Error("não é um arquivo Word (.docx)");
   const td = new TextDecoder();
   const doc = td.decode(arq["word/document.xml"]);
-  const corpo = doc.slice(doc.indexOf("<w:body"), doc.lastIndexOf("</w:body>"));
+  const base = doc.indexOf("<w:body");
+  const corpo = doc.slice(base, doc.lastIndexOf("</w:body>"));
+  const posicoes = new Map<number, [number, number]>();
   let n = 0;
   const notasOrdem: string[] = []; // ids das notas na ordem em que aparecem no texto
 
@@ -66,9 +71,10 @@ export function docxParaHtml(bytes: Uint8Array): string {
       .join("");
   };
 
-  const paragrafo = (px: string, emTabela = false) => {
+  const paragrafo = (px: string, emTabela: boolean, pos: number) => {
     const html = conteudo(px);
     if (!html.replace(/<[^>]+>/g, "").trim()) return { tipo: "vazio" as const, html: "" };
+    posicoes.set(n, [pos, pos + px.length]);
     const estilo = px.match(/<w:pStyle w:val="([^"]+)"/)?.[1] ?? "";
     const nivel = estilo.match(/(?:heading|t[ií]?tulo)\s*(\d)/i)?.[1];
     if (nivel && !emTabela) {
@@ -81,18 +87,21 @@ export function docxParaHtml(bytes: Uint8Array): string {
 
   const saida: string[] = [];
   let lista = false;
-  for (const [bloco] of corpo.matchAll(/<w:tbl>[\s\S]*?<\/w:tbl>|<w:p[ >][\s\S]*?<\/w:p>/g)) {
+  for (const { 0: bloco, index: ib } of corpo.matchAll(/<w:tbl>[\s\S]*?<\/w:tbl>|<w:p[ >][\s\S]*?<\/w:p>/g)) {
+    const pb = base + ib;
     let html: string;
     let tipo: "vazio" | "bloco" | "item";
     if (bloco.startsWith("<w:tbl")) {
       const linhas = [...bloco.matchAll(/<w:tr[ >][\s\S]*?<\/w:tr>/g)].map(
-        ([tr]) =>
+        ({ 0: tr, index: ir }) =>
           "<tr>" +
-          [...tr.matchAll(/<w:tc[ >][\s\S]*?<\/w:tc>/g)].map(([tc]) => "<td>" + [...tc.matchAll(/<w:p[ >][\s\S]*?<\/w:p>/g)].map(([px]) => paragrafo(px, true).html).join("") + "</td>").join("") +
+          [...tr.matchAll(/<w:tc[ >][\s\S]*?<\/w:tc>/g)]
+            .map(({ 0: tc, index: ic }) => "<td>" + [...tc.matchAll(/<w:p[ >][\s\S]*?<\/w:p>/g)].map(({ 0: px, index: ip }) => paragrafo(px, true, pb + ir + ic + ip).html).join("") + "</td>")
+            .join("") +
           "</tr>",
       );
       ({ tipo, html } = { tipo: "bloco", html: `<table>${linhas.join("")}</table>` });
-    } else ({ tipo, html } = paragrafo(bloco));
+    } else ({ tipo, html } = paragrafo(bloco, false, pb));
     if (tipo === "vazio") continue;
     if (tipo === "item" && !lista) saida.push("<ul>");
     if (tipo !== "item" && lista) saida.push("</ul>");
@@ -110,5 +119,124 @@ export function docxParaHtml(bytes: Uint8Array): string {
         "</ol>",
     );
   }
-  return saida.join("");
+  return { html: saida.join(""), doc, posicoes };
+}
+
+/** Texto de um bloco do HTML de leitura como o navegador seleciona: sem as chamadas de nota (<sup>) e sem marcas. */
+export function textoDoBloco(html: string, p: number) {
+  const m = html.match(new RegExp(`<(h[2-4]|p|li) data-p="${p}">([\\s\\S]*?)</\\1>`));
+  return m ? decodificar(m[2]!.replace(/<sup>[\s\S]*?<\/sup>/g, "").replace(/<[^>]+>/g, "")) : null;
+}
+
+// ---------- Word devolvido ao autor com grifos amarelos e comentários de verdade ----------
+export type NotaWord = { p: number; inicio: number; fim: number; comentario: string; autor: string };
+const NS_W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+// Ordem dos itens de formatação que o Word exige: o grifo vem antes destes.
+const DEPOIS_DO_GRIFO = ["u", "effect", "bdr", "shd", "fitText", "vertAlign", "rtl", "cs", "em", "lang", "eastAsianLayout", "specVanish", "oMath", "rPrChange"];
+const attr = (s: string) => esc(s).replace(/"/g, "&quot;");
+
+function grifar(rPr: string) {
+  const h = '<w:highlight w:val="yellow"/>';
+  if (!rPr) return `<w:rPr>${h}</w:rPr>`;
+  const r = rPr.replace(/<w:highlight [^>]*\/>/g, "");
+  const m = r.match(new RegExp(`<w:(?:${DEPOIS_DO_GRIFO.join("|")})[ />]`));
+  return m ? r.slice(0, m.index) + h + r.slice(m.index) : r.replace("</w:rPr>", `${h}</w:rPr>`);
+}
+
+/** Um parágrafo com os trechos comentados: corta os pedaços de texto nas posições, grifa e põe as marcas do comentário. */
+function comentarParagrafo(px: string, notas: { id: number; inicio: number; fim: number }[]) {
+  let pos = 0;
+  const abertas = new Set<number>();
+  const fechadas = new Set<number>();
+  const inicio = (a: number) =>
+    notas
+      .filter((n) => n.inicio === a && !abertas.has(n.id))
+      .map((n) => (abertas.add(n.id), `<w:commentRangeStart w:id="${n.id}"/>`))
+      .join("");
+  const fim = (b: number) =>
+    notas
+      .filter((n) => n.fim === b && abertas.has(n.id) && !fechadas.has(n.id))
+      .map((n) => (fechadas.add(n.id), `<w:commentRangeEnd w:id="${n.id}"/><w:r><w:commentReference w:id="${n.id}"/></w:r>`))
+      .join("");
+  const grifado = (a: number, b: number) => notas.some((n) => n.inicio <= a && b <= n.fim);
+  let saida = px.replace(/<w:r[ >][\s\S]*?<\/w:r>/g, (run) => {
+    const abre = run.match(/^<w:r(?:\s[^>]*)?>/)![0];
+    const rPr = run.match(/<w:rPr>[\s\S]*?<\/w:rPr>/)?.[0] ?? "";
+    const interno = run.slice(abre.length, -"</w:r>".length).replace(rPr, "");
+    if (!/<w:t[ >]|<w:tab\/>/.test(interno)) return run;
+    let out = "";
+    let resto = 0;
+    const pedaco = (conteudo: string, rp = rPr) => `${abre}${rp}${conteudo}</w:r>`;
+    for (const { 0: tok, 1: txt, index: i } of interno.matchAll(/<w:t(?:\s[^>]*)?>([\s\S]*?)<\/w:t>|<w:tab\/>|<w:br\/>|<w:footnoteReference [^>]*\/>/g)) {
+      const outro = interno.slice(resto, i);
+      if (outro.trim()) out += pedaco(outro);
+      resto = i + tok.length;
+      const texto = tok.startsWith("<w:t") ? decodificar(txt ?? "") : tok === "<w:tab/>" ? " " : "";
+      if (!texto) {
+        out += pedaco(tok);
+        continue;
+      }
+      const cortes = [...new Set([pos, pos + texto.length, ...notas.flatMap((n) => [n.inicio, n.fim]).filter((x) => x > pos && x < pos + texto.length)])].sort((a, b) => a - b);
+      for (let k = 0; k < cortes.length - 1; k++) {
+        const a = cortes[k]!;
+        const b = cortes[k + 1]!;
+        const parte = tok === "<w:tab/>" ? tok : `<w:t xml:space="preserve">${esc(texto.slice(a - pos, b - pos))}</w:t>`;
+        out += inicio(a) + pedaco(parte, grifado(a, b) ? grifar(rPr) : rPr) + fim(b);
+      }
+      pos += texto.length;
+    }
+    const sobra = interno.slice(resto);
+    if (sobra.trim()) out += pedaco(sobra);
+    return out;
+  });
+  // Segurança: comentário cuja posição não foi achada fica no fim do parágrafo (o Word não aceita comentário solto).
+  const faltam = notas.map((n) => (abertas.has(n.id) ? "" : `<w:commentRangeStart w:id="${n.id}"/>`) + (fechadas.has(n.id) ? "" : `<w:commentRangeEnd w:id="${n.id}"/><w:r><w:commentReference w:id="${n.id}"/></w:r>`)).join("");
+  if (faltam) saida = saida.replace(/<\/w:p>$/, `${faltam}</w:p>`);
+  return saida;
+}
+
+/** Word com os comentários dos organizadores (grifo amarelo no trecho + balão de comentário). */
+export function comentarDocx(bytes: Uint8Array, notas: NotaWord[], data: string): Uint8Array {
+  let total = 0;
+  const todos = unzipSync(bytes, {
+    filter: (f) => {
+      total += f.originalSize;
+      if (total > 100_000_000) throw new Error("arquivo grande demais");
+      return true;
+    },
+  });
+  const td = new TextDecoder();
+  const te = new TextEncoder();
+  const { doc, posicoes } = ler(bytes);
+  const antigos = todos["word/comments.xml"] ? td.decode(todos["word/comments.xml"]) : "";
+  let id = Math.max(-1, ...[...antigos.matchAll(/<w:comment [^>]*w:id="(\d+)"/g)].map((m) => Number(m[1]))) + 1;
+  const validas = notas.filter((n) => posicoes.has(n.p) && n.inicio < n.fim).map((n) => ({ ...n, id: id++ }));
+  if (!validas.length) return bytes;
+
+  let novo = doc;
+  const blocos = [...new Set(validas.map((n) => n.p))].sort((a, b) => posicoes.get(b)![0] - posicoes.get(a)![0]); // do fim para o começo
+  for (const p of blocos) {
+    const [a, b] = posicoes.get(p)!;
+    novo = novo.slice(0, a) + comentarParagrafo(novo.slice(a, b), validas.filter((n) => n.p === p)) + novo.slice(b);
+  }
+  const iniciais = (s: string) => s.split(/\s+/).filter(Boolean).slice(0, 3).map((w) => w[0]!.toUpperCase()).join("") || "O";
+  const itens = validas
+    .map(
+      (n) =>
+        `<w:comment w:id="${n.id}" w:author="${attr(n.autor)}" w:date="${data}" w:initials="${attr(iniciais(n.autor))}">` +
+        n.comentario.split("\n").map((l) => `<w:p><w:r><w:t xml:space="preserve">${esc(l)}</w:t></w:r></w:p>`).join("") +
+        "</w:comment>",
+    )
+    .join("");
+  const comentarios = antigos ? antigos.replace("</w:comments>", `${itens}</w:comments>`) : `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:comments xmlns:w="${NS_W}">${itens}</w:comments>`;
+
+  const REL = "word/_rels/document.xml.rels";
+  let rels = todos[REL] ? td.decode(todos[REL]) : '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"></Relationships>';
+  if (!/Target="comments\.xml"/.test(rels))
+    rels = rels.replace("</Relationships>", '<Relationship Id="rIdWolfComentarios" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments" Target="comments.xml"/></Relationships>');
+  let tipos = td.decode(todos["[Content_Types].xml"] ?? new Uint8Array());
+  if (!tipos.includes('PartName="/word/comments.xml"'))
+    tipos = tipos.replace("</Types>", '<Override PartName="/word/comments.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.comments+xml"/></Types>');
+
+  return zipSync({ ...todos, "word/document.xml": te.encode(novo), "word/comments.xml": te.encode(comentarios), [REL]: te.encode(rels), "[Content_Types].xml": te.encode(tipos) });
 }
