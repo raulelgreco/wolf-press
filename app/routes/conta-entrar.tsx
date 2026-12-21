@@ -216,7 +216,7 @@ function Cartao({ erro: erroInicial, destino, vinculo, modo: modoInicial }: { er
               </Rotulo>
             )}
             {(modo === "entrar" || modo === "cadastro") && (
-              <Rotulo texto={modo === "cadastro" ? "Crie uma senha (8 caracteres ou mais)" : "Senha"} erro={erros.senha} largo>
+              <Rotulo texto={modo === "cadastro" ? "Crie uma senha (8 caracteres ou mais)" : "Senha"} erro={erros.senha} largo={largo}>
                 <CampoSenha valor={senha} muda={setSenha} nova={modo === "cadastro"} />
               </Rotulo>
             )}
