@@ -79,6 +79,7 @@ export async function apagarConta(db: D1Database, media: R2Bucket, id: string) {
   const { results } = await db.prepare("SELECT v.arquivo FROM submissoes_versoes v JOIN submissoes s ON s.id = v.submissao_id WHERE s.conta_id = ?").bind(id).all<{ arquivo: string }>();
   if (results.length) await media.delete(results.map((r) => r.arquivo));
   await db.batch([
+    db.prepare("DELETE FROM submissoes_notas WHERE versao_id IN (SELECT v.id FROM submissoes_versoes v JOIN submissoes s ON s.id = v.submissao_id WHERE s.conta_id = ?)").bind(id),
     db.prepare("DELETE FROM submissoes_versoes WHERE submissao_id IN (SELECT id FROM submissoes WHERE conta_id = ?)").bind(id),
     db.prepare("DELETE FROM submissoes WHERE conta_id = ?").bind(id),
     db.prepare("DELETE FROM contas_sessoes WHERE conta_id = ?").bind(id),

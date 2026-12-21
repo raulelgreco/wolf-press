@@ -27,7 +27,7 @@ import { amostraDaFonte, catalogo, ErroFonte, fontesInstaladas, instalarFonte } 
 import { abrirZip, ErroTema, fontesParaTema, lerZipTema, MAX_ZIP, resolverFontes, zipDoTema, type TemaJson } from "./temas";
 import { temaDoWordPress, type Relatorio } from "./wordpress";
 import { sessaoValida, SESSION, sha256 } from "./sessao";
-import { docxParaHtml, ehDocx } from "./docx";
+import { comentarDocx, docxParaHtml, ehDocx, textoDoBloco } from "./docx";
 import { apagarConta, chamadaAberta, lerChamada, organizadoresDe, type Conta, contaDaSessao, contaDoEmail, COOKIE_CONTA, COOKIE_OAUTH, criarSessao, destinoSeguro, DIAS_SESSAO, encerrarSessao, idaAoGoogle, pedirLink, urlDoGoogle, usarLink, voltaDoGoogle } from "./contas";
 import { carregarDemo, siteVazio } from "./demo";
 
@@ -133,7 +133,7 @@ app.use(async (c, next) => {
 
 // Corpo grande demais só serve para gastar o servidor: 1 MB para dados, 5 MB para imagem (conferido no envio).
 app.use(async (c, next) => {
-  if (["GET", "HEAD", "OPTIONS"].includes(c.req.method) || c.req.path === "/api/admin/media" || c.req.path === "/api/conta/submissoes" || c.req.path === "/api/admin/temas") return next();
+  if (["GET", "HEAD", "OPTIONS"].includes(c.req.method) || c.req.path === "/api/admin/media" || /^\/api\/conta\/submissoes(\/[0-9a-f-]{36}\/versoes)?$/.test(c.req.path) || c.req.path === "/api/admin/temas") return next();
   const tam = c.req.header("content-length");
   // Envio "em pedaços" (sem tamanho declarado) não passa: navegadores sempre declaram.
   if (c.req.raw.body && tam === undefined) return fail(c, 413, "Envio sem tamanho declarado");
@@ -482,34 +482,44 @@ const SubmissaoInput = z.object({
   coautores: z.string().trim().max(500).default(""),
 });
 
-app.post("/conta/submissoes", async (c) => {
-  if (!(await contasLigadas(c))) return fail(c, 404, "Contas desligadas");
-  const conta = await contaAtual(c);
-  if (!conta) return fail(c, 401, "Entre na sua conta para enviar");
+/** Lê o envio (formulário com o arquivo Word): tamanho, limite de envios, arquivo conferido e convertido. */
+async function lerEnvio(c: Ctx) {
   const tam = Number(c.req.header("content-length") ?? NaN);
   if (!(tam <= MAX_WORD + 100_000)) return fail(c, 413, "Arquivo acima de 10 MB");
   if (await limited(c, "submissao", 10, 60 * 60_000)) return fail(c, 429, "Muitos envios seguidos. Espere uma hora.");
   const f = await c.req.formData().catch(() => null);
   if (!f) return fail(c, 400, "Envio inválido");
+  const arq = f.get("arquivo");
+  const word = await (async () => {
+    if (!(arq instanceof File) || arq.size === 0) return fail(c, 400, "Anexe o texto em Word (.docx)");
+    if (arq.size > MAX_WORD) return fail(c, 413, "Arquivo acima de 10 MB");
+    const bytes = new Uint8Array(await arq.arrayBuffer());
+    if (!ehDocx(bytes)) return fail(c, 415, "Envie o texto em Word (.docx)");
+    try {
+      return { bytes, html: docxParaHtml(bytes), nome: (arq.name || "texto.docx").replace(/[^\p{L}\p{N} ._()-]/gu, "").slice(-120) || "texto.docx" };
+    } catch {
+      return fail(c, 415, "Não foi possível ler este arquivo Word");
+    }
+  })();
+  return { f, word };
+}
+
+app.post("/conta/submissoes", async (c) => {
+  if (!(await contasLigadas(c))) return fail(c, 404, "Contas desligadas");
+  const conta = await contaAtual(c);
+  if (!conta) return fail(c, 401, "Entre na sua conta para enviar");
+  const env = await lerEnvio(c);
+  if (env instanceof Response) return env;
+  const { f, word } = env;
   const d = SubmissaoInput.safeParse({ item: f.get("item"), titulo: f.get("titulo"), resumo: f.get("resumo"), coautores: f.get("coautores") ?? "" });
   if (!d.success) return fail(c, 400, d.error.issues[0]?.message ?? "Dados inválidos");
-  const arq = f.get("arquivo");
-  if (!(arq instanceof File) || arq.size === 0) return fail(c, 400, "Anexe o texto em Word (.docx)");
-  if (arq.size > MAX_WORD) return fail(c, 413, "Arquivo acima de 10 MB");
   const chamada = await lerChamada(c.env.DB, d.data.item);
   if (!chamada) return fail(c, 404, "Chamada não encontrada");
   if (!chamadaAberta(chamada.date)) return fail(c, 400, "As inscrições desta chamada estão encerradas");
-  const bytes = new Uint8Array(await arq.arrayBuffer());
-  if (!ehDocx(bytes)) return fail(c, 415, "Envie o texto em Word (.docx)");
-  let html: string;
-  try {
-    html = docxParaHtml(bytes);
-  } catch {
-    return fail(c, 415, "Não foi possível ler este arquivo Word");
-  }
+  if (word instanceof Response) return word;
+  const { bytes, html, nome } = word;
   const id = crypto.randomUUID();
   const chave = `submissoes/${id}/1.docx`;
-  const nome = (arq.name || "texto.docx").replace(/[^\p{L}\p{N} ._()-]/gu, "").slice(-120) || "texto.docx";
   await c.env.MEDIA.put(chave, bytes, { httpMetadata: { contentType: MIME_DOCX } });
   await c.env.DB.batch([
     c.env.DB.prepare("INSERT INTO submissoes (id, item_id, conta_id, titulo, resumo, coautores, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").bind(id, chamada.id, conta.id, d.data.titulo, d.data.resumo, d.data.coautores, now(), now()),
@@ -559,6 +569,11 @@ app.get("/conta/organizacao", async (c) => {
   return c.json(out);
 });
 
+type Versao = { id: string; numero: number; arquivo: string; nome: string; html: string; decisao: string; parecer: string; created_at: string };
+type Nota = { id: string; p: number; inicio: number; fim: number; trecho: string; comentario: string; autor: string };
+const notasDa = async (db: D1Database, versaoId: string) =>
+  (await db.prepare("SELECT id, p, inicio, fim, trecho, comentario, autor FROM submissoes_notas WHERE versao_id = ? ORDER BY p, inicio").bind(versaoId).all<Nota>()).results;
+
 /** Texto que a conta pode ver: o próprio (autor) ou de uma chamada que organiza (organizador). */
 async function textoDaConta(db: D1Database, conta: Conta, id: string) {
   const s = await db
@@ -568,8 +583,11 @@ async function textoDaConta(db: D1Database, conta: Conta, id: string) {
   if (!s) return null;
   const papel = organizadoresDe(s.extra).includes(conta.email) ? "organizador" : s.conta_id === conta.id ? "autor" : null;
   if (!papel) return null;
-  const v = await db.prepare("SELECT numero, arquivo, nome, html, created_at FROM submissoes_versoes WHERE submissao_id = ? ORDER BY numero DESC LIMIT 1").bind(id).first<{ numero: number; arquivo: string; nome: string; html: string; created_at: string }>();
-  return { s, v, papel };
+  const v = await db
+    .prepare("SELECT id, numero, arquivo, nome, html, decisao, parecer, created_at FROM submissoes_versoes WHERE submissao_id = ? ORDER BY numero DESC LIMIT 1")
+    .bind(id)
+    .first<Versao>();
+  return { s, v, papel: papel as "autor" | "organizador" };
 }
 
 app.get("/conta/submissoes/:id", async (c) => {
@@ -578,18 +596,112 @@ app.get("/conta/submissoes/:id", async (c) => {
   const t = await textoDaConta(c.env.DB, conta, c.req.param("id"));
   if (!t) return fail(c, 404, "Texto não encontrado");
   const { s, v, papel } = t;
-  return c.json({ id: s.id, titulo: s.titulo, resumo: s.resumo, coautores: s.coautores, situacao: s.situacao, chamada: s.chamada, autor: s.autor, email: s.email, enviado: s.created_at, versao: v?.numero ?? 0, html: v?.html ?? "", papel });
+  // Grifos da versão atual: o organizador sempre vê; o autor só depois da decisão (antes são rascunho).
+  const notas = v && (papel === "organizador" || v.decisao) ? await notasDa(c.env.DB, v.id) : [];
+  const { results: rodadas } = await c.env.DB.prepare(
+    "SELECT numero, decisao, parecer, created_at AS enviado, decidido_at AS decidido, (SELECT count(*) FROM submissoes_notas n WHERE n.versao_id = v.id) AS notas FROM submissoes_versoes v WHERE submissao_id = ? AND decisao != '' ORDER BY numero DESC",
+  )
+    .bind(s.id)
+    .all();
+  return c.json({ id: s.id, titulo: s.titulo, resumo: s.resumo, coautores: s.coautores, situacao: s.situacao, chamada: s.chamada, autor: s.autor, email: s.email, enviado: s.created_at, versao: v?.numero ?? 0, html: v?.html ?? "", papel, notas, rodadas });
 });
 
 app.get("/conta/submissoes/:id/arquivo", async (c) => {
   const conta = await contaAtual(c);
   if (!conta) return fail(c, 401, "Entre na sua conta");
   const t = await textoDaConta(c.env.DB, conta, c.req.param("id"));
-  const obj = t?.v && (await c.env.MEDIA.get(t.v.arquivo));
-  if (!t || !obj) return fail(c, 404, "Texto não encontrado");
-  return new Response(obj.body, {
-    headers: { "content-type": MIME_DOCX, "content-disposition": `attachment; filename*=UTF-8''${encodeURIComponent(t.v!.nome)}`, "cache-control": "private, no-store", "x-content-type-options": "nosniff" },
+  if (!t) return fail(c, 404, "Texto não encontrado");
+  // ?versao=n (padrão: a atual). Com grifos (organizador sempre; autor depois da decisão), sai o Word comentado.
+  const n = Number(c.req.query("versao") ?? t.v?.numero);
+  const v = await c.env.DB.prepare("SELECT id, numero, arquivo, nome, decisao FROM submissoes_versoes WHERE submissao_id = ? AND numero = ?").bind(t.s.id, n).first<Versao>();
+  const obj = v && (await c.env.MEDIA.get(v.arquivo));
+  if (!v || !obj) return fail(c, 404, "Texto não encontrado");
+  const notas = t.papel === "organizador" || v.decisao ? await notasDa(c.env.DB, v.id) : [];
+  let corpo: BodyInit = obj.body;
+  let nome = v.nome;
+  if (notas.length) {
+    corpo = comentarDocx(new Uint8Array(await obj.arrayBuffer()), notas, now().replace(/\.\d+Z$/, "Z")) as Uint8Array<ArrayBuffer>;
+    nome = nome.replace(/(\.docx)?$/i, " - comentado.docx");
+  }
+  return new Response(corpo, {
+    headers: { "content-type": MIME_DOCX, "content-disposition": `attachment; filename*=UTF-8''${encodeURIComponent(nome)}`, "cache-control": "private, no-store", "x-content-type-options": "nosniff" },
   });
+});
+
+// ---------- avaliação: grifos, decisão do organizador e nova versão do autor ----------
+/** O texto como organizador, com a versão atual ainda sem decisão (senão responde o erro). */
+async function paraAvaliar(c: Ctx) {
+  const conta = await contaAtual(c);
+  if (!conta) return fail(c, 401, "Entre na sua conta");
+  const t = await textoDaConta(c.env.DB, conta, c.req.param("id") ?? "");
+  if (!t || t.papel !== "organizador" || !t.v) return fail(c, 404, "Texto não encontrado");
+  if (t.v.decisao) return fail(c, 409, "Esta versão já foi avaliada");
+  return { conta, ...t, v: t.v };
+}
+
+const NotaInput = z.object({ p: z.number().int().min(0).max(100_000), inicio: z.number().int().min(0), fim: z.number().int().min(1), trecho: z.string().min(1).max(5000), comentario: z.string().trim().min(1, "Escreva o comentário").max(3000) });
+app.post("/conta/submissoes/:id/notas", async (c) => {
+  const a = await paraAvaliar(c);
+  if (a instanceof Response) return a;
+  const d = await body(c, NotaInput);
+  if (d instanceof Response) return d;
+  // O trecho tem de ser o que está no texto naquela posição (o navegador manda; o servidor confere).
+  if (d.fim <= d.inicio || textoDoBloco(a.v.html, d.p)?.slice(d.inicio, d.fim) !== d.trecho) return fail(c, 400, "O trecho não confere com o texto. Selecione de novo.");
+  if (((await c.env.DB.prepare("SELECT count(*) AS n FROM submissoes_notas WHERE versao_id = ?").bind(a.v.id).first<{ n: number }>())?.n ?? 0) >= 500) return fail(c, 409, "Limite de 500 comentários");
+  const id = crypto.randomUUID();
+  await c.env.DB.prepare("INSERT INTO submissoes_notas (id, versao_id, p, inicio, fim, trecho, comentario, autor, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+    .bind(id, a.v.id, d.p, d.inicio, d.fim, d.trecho, d.comentario, a.conta.nome || a.conta.email, now())
+    .run();
+  return c.json({ ok: true, id });
+});
+
+app.delete("/conta/submissoes/:id/notas/:nota", async (c) => {
+  const a = await paraAvaliar(c);
+  if (a instanceof Response) return a;
+  await c.env.DB.prepare("DELETE FROM submissoes_notas WHERE id = ? AND versao_id = ?").bind(c.req.param("nota"), a.v.id).run();
+  return c.json({ ok: true });
+});
+
+const DECISOES = { recusado: "Recusado", aprovado_modificacoes: "Aprovado com modificações", aprovado: "Aprovado" } as const;
+app.post("/conta/submissoes/:id/decisao", async (c) => {
+  const a = await paraAvaliar(c);
+  if (a instanceof Response) return a;
+  const d = await body(c, z.object({ decisao: z.enum(["recusado", "aprovado_modificacoes", "aprovado"]), parecer: z.string().trim().max(10_000) }));
+  if (d instanceof Response) return d;
+  await c.env.DB.batch([
+    c.env.DB.prepare("UPDATE submissoes_versoes SET decisao = ?, parecer = ?, decidido_at = ? WHERE id = ?").bind(d.decisao, d.parecer, now(), a.v.id),
+    c.env.DB.prepare("UPDATE submissoes SET situacao = ?, updated_at = ? WHERE id = ?").bind(d.decisao, now(), a.s.id),
+  ]);
+  const proximo = d.decisao === "aprovado_modificacoes" ? "\n\nVeja os trechos grifados e os comentários, baixe o Word comentado e envie a versão corrigida pela plataforma." : "";
+  await enviarEmail(
+    c,
+    a.s.email,
+    `Resposta sobre o seu texto: ${DECISOES[d.decisao]}`,
+    `Seu texto "${a.s.titulo}" (chamada "${a.s.chamada}") foi avaliado: ${DECISOES[d.decisao]}.${d.parecer ? `\n\nParecer dos organizadores:\n${d.parecer}` : ""}${proximo}\n\nVeja em ${enderecoDoSite(c)}/conta/textos/${a.s.id}`,
+  );
+  return c.json({ ok: true });
+});
+
+app.post("/conta/submissoes/:id/versoes", async (c) => {
+  const conta = await contaAtual(c);
+  if (!conta) return fail(c, 401, "Entre na sua conta");
+  const t = await textoDaConta(c.env.DB, conta, c.req.param("id"));
+  if (!t || t.papel !== "autor" || !t.v) return fail(c, 404, "Texto não encontrado");
+  if (t.s.situacao !== "aprovado_modificacoes") return fail(c, 409, "Nova versão só quando os organizadores pedem modificações");
+  const env = await lerEnvio(c);
+  if (env instanceof Response) return env;
+  if (env.word instanceof Response) return env.word;
+  const { bytes, html, nome } = env.word;
+  const numero = t.v.numero + 1;
+  const chave = `submissoes/${t.s.id}/${numero}.docx`;
+  await c.env.MEDIA.put(chave, bytes, { httpMetadata: { contentType: MIME_DOCX } });
+  await c.env.DB.batch([
+    c.env.DB.prepare("INSERT INTO submissoes_versoes (id, submissao_id, numero, arquivo, nome, bytes, html, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").bind(crypto.randomUUID(), t.s.id, numero, chave, nome, bytes.byteLength, html, now()),
+    c.env.DB.prepare("UPDATE submissoes SET situacao = 'enviado', updated_at = ? WHERE id = ?").bind(now(), t.s.id),
+  ]);
+  for (const e of organizadoresDe(t.s.extra))
+    await enviarEmail(c, e, `Nova versão: ${t.s.titulo}`, `${conta.nome || conta.email} enviou a versão ${numero} de "${t.s.titulo}" (chamada "${t.s.chamada}").\n\nPara ler e avaliar: ${enderecoDoSite(c)}/conta/textos/${t.s.id}`);
+  return c.json({ ok: true, versao: numero });
 });
 
 // ---------- assistente de instalação (só enquanto o site não tem administrador) ----------
