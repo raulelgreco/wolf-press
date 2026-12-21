@@ -97,9 +97,10 @@ describe("atualização pela cópia no GitHub — gravação", () => {
 });
 
 describe("versão instalada", () => {
+  // Só no núcleo: um site pode personalizar o package.json, que a atualização não troca.
   it("o arquivo da versão bate com o package.json do núcleo", async () => {
     const { VERSAO_INSTALADA } = await import("../worker/versao");
-    const { version } = await import("../package.json");
-    expect(VERSAO_INSTALADA).toBe(version);
+    const { version, name } = await import("../package.json");
+    if (name === "wolf-press") expect(VERSAO_INSTALADA).toBe(version);
   });
 });
