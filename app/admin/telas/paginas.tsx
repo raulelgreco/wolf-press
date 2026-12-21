@@ -51,6 +51,15 @@ export function FormPagina({ chave, inicial }: { chave: ChavePagina; inicial: Si
           <Campo label={t.emailPublico} erro={campos.email}>
             <input className="campo" type="email" value={dados.site.email} onChange={(e) => set("email", e.target.value)} />
           </Campo>
+          <Campo label={t.telefonePublico} erro={campos.telefone}>
+            <input className="campo" type="tel" value={dados.site.telefone ?? ""} onChange={(e) => set("telefone", e.target.value)} />
+          </Campo>
+          <Campo label={t.whatsappPublico} erro={campos.whatsapp}>
+            <input className="campo" type="tel" value={dados.site.whatsapp ?? ""} onChange={(e) => set("whatsapp", e.target.value)} />
+          </Campo>
+          <Campo label={t.horarioPublico} erro={campos.horario}>
+            <textarea className="campo" rows={4} value={dados.site.horario ?? ""} onChange={(e) => set("horario", e.target.value)} />
+          </Campo>
           <fieldset className="grid gap-3">
             <legend className="mb-2 text-[0.8rem] font-medium text-terra/80">{t.redesLinks}</legend>
             {dados.site.links.map((l, i) => (

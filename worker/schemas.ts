@@ -120,6 +120,10 @@ export const PageInput = {
     tagline: text(120),
     intro: text(400),
     email: z.union([z.literal(""), z.email().max(200)]).default(""),
+    telefone: text(40),
+    whatsapp: text(40),
+    // Uma linha por dia ou grupo de dias: "Segunda a sexta | 08:00 - 18:00".
+    horario: text(600),
     links: z.array(Link).max(12).default([]),
     // SEO geral: imagem padrão de compartilhamento, códigos de verificação e a descrição de cada seção.
     seo: z

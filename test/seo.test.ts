@@ -163,6 +163,14 @@ describe("SEO", () => {
     expect(r.headers.get("location")).toBe("https://site.test/sobre");
   });
 
+  it("telefone, WhatsApp e horário do site são salvos e vão ao público", async () => {
+    const cookie = await login();
+    const dados = { name: "Site", telefone: "(44) 3000-0000", whatsapp: "(44) 99999-0000", horario: "Segunda a sexta | 08:00 - 18:00\nDomingo | Fechado" };
+    expect((await api("/admin/pages/site", { method: "PUT", headers: { cookie }, body: JSON.stringify(dados) })).status).toBe(200);
+    const site = (await (await api("/site")).json<{ site: Record<string, string> }>()).site;
+    expect(site).toMatchObject({ telefone: dados.telefone, whatsapp: dados.whatsapp, horario: dados.horario });
+  });
+
   it("recusa código de verificação inválido", async () => {
     const cookie = await login();
     const r = await api("/admin/pages/site", {
