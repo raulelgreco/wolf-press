@@ -15,6 +15,8 @@ export default defineConfig(async () => ({
           SITE_URL: "https://exemplo.com.br",
           ADMIN_PASSWORD_HASH: TEST_HASH,
           KEK: "A".repeat(43) + "=",
+          GOOGLE_CLIENT_ID: "cliente-teste",
+          GOOGLE_CLIENT_SECRET: "segredo-teste",
           LOCAL_DEV: "0", // testes simulam o site no ar (cadeado, HSTS)
         },
         d1Databases: ["DB_VAZIO"],

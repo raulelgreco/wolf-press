@@ -25,6 +25,7 @@ export const CONFIG_PADRAO: Config = {
   },
   rodape: { credito: { ligado: true, nome: "Agenzia Italia", link: "https://agenziaitalia.com.br", logo: "agenzia" } },
   idiomas: { ativos: ["en", "it", "es"] },
+  contas: { ativo: false },
   email: { smtpHost: "", smtpUser: "", avisoPara: "" },
   categorias: { lista: [] },
   // Cliente novo: só a página inicial; as páginas criadas entram pelo painel (Aparência → Menus).

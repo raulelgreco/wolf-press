@@ -93,7 +93,9 @@ const ItemFilho = z.strictObject({ ...itemBase, filhos: z.array(z.never()).max(0
 const ItemMenuZ = z.strictObject({ ...itemBase, filhos: z.array(ItemFilho).max(30).default([]) }).refine(linkSeguro, "Link precisa começar com https:// ou /");
 export const Menus = z.object({ principal: z.array(ItemMenuZ).max(30), rodape: z.array(ItemMenuZ).max(30) });
 
-export const ESQUEMAS = { aparencia: Aparencia, rodape: Rodape, idiomas: Idiomas, email: EmailCfg, categorias: Categorias, menus: Menus } as const;
+/** Contas de autor (chamadas para publicação): desligadas até a editora ligar no painel. */
+export const Contas = z.object({ ativo: z.boolean() });
+export const ESQUEMAS = { aparencia: Aparencia, rodape: Rodape, idiomas: Idiomas, email: EmailCfg, categorias: Categorias, menus: Menus, contas: Contas } as const;
 export type ChaveConfig = keyof typeof ESQUEMAS;
 export type Config = { [K in ChaveConfig]: z.infer<(typeof ESQUEMAS)[K]> };
 

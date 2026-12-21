@@ -28,6 +28,8 @@ export const env = montarAmbiente({
   extra: {
     ADMIN_PASSWORD_HASH: TEST_HASH,
     KEK: "A".repeat(43) + "=",
+    GOOGLE_CLIENT_ID: "cliente-teste",
+    GOOGLE_CLIENT_SECRET: "segredo-teste",
     DB_VAZIO: abrirBanco(":memory:"),
     TEST_MIGRATIONS: [...ler("migrations"), ...ler("test/semente")],
     TEST_SO_MIGRACOES: ler("migrations"),

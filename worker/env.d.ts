@@ -8,4 +8,7 @@ interface Env {
   KEK?: string;
   /** Senha SMTP da conta SMTP_USER (wrangler secret put SMTP_PASS). Sem ela, o contato não manda e-mail. */
   SMTP_PASS?: string;
+  /** Entrar com o Google nas contas de autor (projeto do próprio site no Google Cloud). Sem os dois, só o link no e-mail. */
+  GOOGLE_CLIENT_ID?: string;
+  GOOGLE_CLIENT_SECRET?: string;
 }

@@ -27,6 +27,7 @@ import { amostraDaFonte, catalogo, ErroFonte, fontesInstaladas, instalarFonte } 
 import { abrirZip, ErroTema, fontesParaTema, lerZipTema, MAX_ZIP, resolverFontes, zipDoTema, type TemaJson } from "./temas";
 import { temaDoWordPress, type Relatorio } from "./wordpress";
 import { sessaoValida, SESSION, sha256 } from "./sessao";
+import { apagarConta, contaDaSessao, contaDoEmail, COOKIE_CONTA, COOKIE_OAUTH, criarSessao, destinoSeguro, DIAS_SESSAO, encerrarSessao, idaAoGoogle, pedirLink, urlDoGoogle, usarLink, voltaDoGoogle } from "./contas";
 import { carregarDemo, siteVazio } from "./demo";
 
 type AppEnv = { Bindings: Env };
@@ -370,6 +371,97 @@ app.post("/formularios/:slug", async (c) => {
     .run();
   await avisarPorEmail(c, `[${pg.title}] resposta pelo site`, `${texto}\n\n— Enviado pelo formulário de ${enderecoDoSite(c)}/${c.req.param("slug")}`, r.email);
   return c.json({ ok: true }, 201);
+});
+
+// ---------- contas de autor (chamadas para publicação; ligar em config "contas") ----------
+const contasLigadas = async (c: Ctx) => (await lerConfig(c.env.DB)).contas.ativo;
+const temGoogle = (c: Ctx) => !!(c.env.GOOGLE_CLIENT_ID && c.env.GOOGLE_CLIENT_SECRET);
+const contaAtual = (c: Ctx) => contaDaSessao(c.env.DB, getCookie(c, COOKIE_CONTA));
+async function abrirSessaoConta(c: Ctx, contaId: string) {
+  setCookie(c, COOKIE_CONTA, await criarSessao(c.env.DB, contaId), { path: "/", secure: true, httpOnly: true, sameSite: "Lax", maxAge: DIAS_SESSAO * 86_400 });
+}
+/** E-mail para qualquer endereço (o link de entrar). Sem senha SMTP não sai; no computador (LOCAL_DEV) o link vai para o terminal. */
+async function enviarEmail(c: Ctx, para: string, assunto: string, texto: string) {
+  const smtp = dadosSmtp(c.env, (await lerConfig(c.env.DB)).email);
+  if (!smtp.pass) {
+    if (c.env.LOCAL_DEV === "1") console.log(`[e-mail para ${para}] ${assunto}\n${texto}`);
+    return;
+  }
+  const dominio = new URL(enderecoDoSite(c)).hostname;
+  c.executionCtx.waitUntil(
+    enviarSmtp({ host: smtp.host, porta: 465, usuario: smtp.user, senha: smtp.pass, de: smtp.user, para, dominio, mensagem: montarMensagem({ de: smtp.user, para, assunto, texto, dominio }) }).catch((e) => console.error("e-mail da conta", e)),
+  );
+}
+
+app.get("/conta/estado", async (c) => {
+  const ativo = await contasLigadas(c);
+  return c.json({ ativo, google: ativo && temGoogle(c), conta: ativo ? await contaAtual(c) : null });
+});
+
+const LinkInput = z.object({ email: z.string().trim().toLowerCase().pipe(z.email().max(200)), destino: z.string().max(300).optional() });
+app.post("/conta/link", async (c) => {
+  if (!(await contasLigadas(c))) return fail(c, 404, "Contas desligadas");
+  const d = await body(c, LinkInput);
+  if (d instanceof Response) return d;
+  if (await limited(c, "conta-link", 5, 15 * 60_000)) return fail(c, 429, "Muitos pedidos seguidos. Espere 15 minutos.");
+  const codigo = await pedirLink(c.env.DB, d.email, d.destino);
+  const link = `${enderecoDoSite(c)}/conta/entrar?t=${codigo}`;
+  await enviarEmail(c, d.email, "Seu link para entrar", `Para entrar no site, abra este link (vale por 15 minutos e uma vez só):\n\n${link}\n\nSe não foi você que pediu, ignore este e-mail.`);
+  // Mesma resposta exista ou não a conta: ninguém descobre quem tem cadastro.
+  return c.json({ ok: true });
+});
+
+app.post("/conta/entrar", async (c) => {
+  if (!(await contasLigadas(c))) return fail(c, 404, "Contas desligadas");
+  const d = await body(c, z.object({ token: z.string().max(100) }));
+  if (d instanceof Response) return d;
+  const l = await usarLink(c.env.DB, d.token);
+  if (!l) return fail(c, 400, "Link inválido ou vencido. Peça outro.");
+  await abrirSessaoConta(c, (await contaDoEmail(c.env.DB, l.email)).id);
+  return c.json({ ok: true, destino: l.destino });
+});
+
+app.get("/conta/google", async (c) => {
+  if (!(await contasLigadas(c)) || !temGoogle(c)) return fail(c, 404, "Entrar com o Google não está ligado");
+  const ida = await idaAoGoogle();
+  setCookie(c, COOKIE_OAUTH, [ida.state, ida.verificador, destinoSeguro(c.req.query("destino"))].join("|"), { path: "/", secure: true, httpOnly: true, sameSite: "Lax", maxAge: 600 });
+  return c.redirect(urlDoGoogle({ clientId: c.env.GOOGLE_CLIENT_ID!, volta: `${enderecoDoSite(c)}/api/conta/google/volta`, state: ida.state, desafio: ida.desafio }), 302);
+});
+
+app.get("/conta/google/volta", async (c) => {
+  const [state, verificador, destino] = (getCookie(c, COOKIE_OAUTH) ?? "").split("|");
+  deleteCookie(c, COOKIE_OAUTH, { path: "/", secure: true });
+  const recusa = () => c.redirect("/conta/entrar?erro=google", 302);
+  const code = c.req.query("code");
+  if (!(await contasLigadas(c)) || !temGoogle(c) || !state || !verificador || !code || c.req.query("state") !== state) return recusa();
+  const g = await voltaDoGoogle({ clientId: c.env.GOOGLE_CLIENT_ID!, segredo: c.env.GOOGLE_CLIENT_SECRET!, volta: `${enderecoDoSite(c)}/api/conta/google/volta`, code, verificador });
+  if (!g) return recusa();
+  await abrirSessaoConta(c, (await contaDoEmail(c.env.DB, g.email, { sub: g.sub, nome: g.nome })).id);
+  return c.redirect(destinoSeguro(destino), 302);
+});
+
+app.post("/conta/sair", async (c) => {
+  const codigo = getCookie(c, COOKIE_CONTA);
+  if (codigo) await encerrarSessao(c.env.DB, codigo);
+  deleteCookie(c, COOKIE_CONTA, { path: "/", secure: true });
+  return c.json({ ok: true });
+});
+
+app.put("/conta/perfil", async (c) => {
+  const conta = await contaAtual(c);
+  if (!conta) return fail(c, 401, "Entre na sua conta");
+  const d = await body(c, z.object({ nome: z.string().trim().max(120) }));
+  if (d instanceof Response) return d;
+  await c.env.DB.prepare("UPDATE contas SET nome = ?, updated_at = ? WHERE id = ?").bind(d.nome, now(), conta.id).run();
+  return c.json({ ok: true });
+});
+
+app.post("/conta/apagar", async (c) => {
+  const conta = await contaAtual(c);
+  if (!conta) return fail(c, 401, "Entre na sua conta");
+  await apagarConta(c.env.DB, conta.id);
+  deleteCookie(c, COOKIE_CONTA, { path: "/", secure: true });
+  return c.json({ ok: true });
 });
 
 // ---------- assistente de instalação (só enquanto o site não tem administrador) ----------

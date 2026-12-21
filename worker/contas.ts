@@ -1,0 +1,122 @@
+/**
+ * Contas de autor (módulo de chamadas para publicação). Sem senha: entram por um link no e-mail (uso único, 15 min)
+ * ou pelo Google (OpenID com PKCE). Sessão própria, num cookie diferente do painel: conta de autor nunca abre o painel.
+ * O banco guarda só o resumo (sha256) dos códigos de link e de sessão.
+ */
+import { b64url } from "./b64";
+import { sha256 } from "./sessao";
+
+export const COOKIE_CONTA = "__Host-wp_conta";
+export const COOKIE_OAUTH = "__Host-wp_oauth";
+export const DIAS_SESSAO = 30;
+const MIN_LINK = 15;
+
+const agora = () => new Date().toISOString();
+const novoCodigo = () => b64url(crypto.getRandomValues(new Uint8Array(32)));
+export const emailLimpo = (e: string) => e.trim().toLowerCase();
+
+/** Para onde voltar depois de entrar: só caminho do próprio site ("/x"), nunca "//outro" nem endereço completo. */
+export const destinoSeguro = (d: unknown) => (typeof d === "string" && /^\/(?![/\\])[\w\-./?=&%#]*$/.test(d) && d.length <= 300 ? d : "/conta");
+
+export type Conta = { id: string; email: string; nome: string };
+
+/** Cria o link de entrada e devolve o código (vai no e-mail; no banco fica só o resumo). */
+export async function pedirLink(db: D1Database, email: string, destino?: unknown) {
+  const codigo = novoCodigo();
+  await db.prepare("DELETE FROM contas_links WHERE expires_at < ?").bind(agora()).run();
+  await db
+    .prepare("INSERT INTO contas_links (token_hash, email, destino, expires_at) VALUES (?, ?, ?, ?)")
+    .bind(await sha256(codigo), emailLimpo(email), destinoSeguro(destino), new Date(Date.now() + MIN_LINK * 60_000).toISOString())
+    .run();
+  return codigo;
+}
+
+/** Usa o link (uma vez só): devolve e-mail e destino, ou null se não existe ou venceu. */
+export async function usarLink(db: D1Database, codigo: unknown) {
+  if (typeof codigo !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(codigo)) return null;
+  const r = await db.prepare("DELETE FROM contas_links WHERE token_hash = ? RETURNING email, destino, expires_at").bind(await sha256(codigo)).first<{ email: string; destino: string; expires_at: string }>();
+  if (!r || r.expires_at < agora()) return null;
+  return { email: r.email, destino: r.destino };
+}
+
+/** Conta do e-mail (cria se não existe); com o Google, liga o identificador e completa o nome vazio. */
+export async function contaDoEmail(db: D1Database, email: string, google?: { sub: string; nome: string }): Promise<Conta> {
+  const e = emailLimpo(email);
+  const achada =
+    (google && (await db.prepare("SELECT id, email, nome FROM contas WHERE google_sub = ?").bind(google.sub).first<Conta>())) ||
+    (await db.prepare("SELECT id, email, nome FROM contas WHERE email = ?").bind(e).first<Conta>());
+  if (achada) {
+    if (google) {
+      await db.prepare("UPDATE contas SET google_sub = ?, nome = CASE WHEN nome = '' THEN ? ELSE nome END, updated_at = ? WHERE id = ?").bind(google.sub, google.nome.slice(0, 120), agora(), achada.id).run();
+      return { ...achada, nome: achada.nome || google.nome.slice(0, 120) };
+    }
+    return achada;
+  }
+  const c = { id: crypto.randomUUID(), email: e, nome: (google?.nome ?? "").slice(0, 120) };
+  await db.prepare("INSERT INTO contas (id, email, nome, google_sub, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)").bind(c.id, c.email, c.nome, google?.sub ?? null, agora(), agora()).run();
+  return c;
+}
+
+export async function criarSessao(db: D1Database, contaId: string) {
+  const codigo = novoCodigo();
+  await db.prepare("DELETE FROM contas_sessoes WHERE expires_at < ?").bind(agora()).run();
+  await db.prepare("INSERT INTO contas_sessoes (token_hash, conta_id, expires_at) VALUES (?, ?, ?)").bind(await sha256(codigo), contaId, new Date(Date.now() + DIAS_SESSAO * 86_400_000).toISOString()).run();
+  return codigo;
+}
+
+export async function contaDaSessao(db: D1Database, codigo: string | undefined): Promise<Conta | null> {
+  if (!codigo || !/^[A-Za-z0-9_-]{43}$/.test(codigo)) return null;
+  return db
+    .prepare("SELECT c.id, c.email, c.nome FROM contas_sessoes s JOIN contas c ON c.id = s.conta_id WHERE s.token_hash = ? AND s.expires_at > ?")
+    .bind(await sha256(codigo), agora())
+    .first<Conta>();
+}
+
+export const encerrarSessao = async (db: D1Database, codigo: string) => db.prepare("DELETE FROM contas_sessoes WHERE token_hash = ?").bind(await sha256(codigo)).run();
+
+/** Apaga a conta e tudo dela (LGPD). Quando houver envios de capítulos, eles entram aqui também. */
+export async function apagarConta(db: D1Database, id: string) {
+  await db.batch([db.prepare("DELETE FROM contas_sessoes WHERE conta_id = ?").bind(id), db.prepare("DELETE FROM contas WHERE id = ?").bind(id)]);
+}
+
+// ---------- Google (OpenID Connect, código + PKCE) ----------
+export const urlDoGoogle = (o: { clientId: string; volta: string; state: string; desafio: string }) =>
+  "https://accounts.google.com/o/oauth2/v2/auth?" +
+  new URLSearchParams({ client_id: o.clientId, redirect_uri: o.volta, response_type: "code", scope: "openid email profile", state: o.state, code_challenge: o.desafio, code_challenge_method: "S256", prompt: "select_account" });
+
+/** state e verificador PKCE para a ida; o desafio é o sha256 do verificador em base64url. */
+export async function idaAoGoogle() {
+  const state = novoCodigo();
+  const verificador = novoCodigo();
+  const desafio = b64url(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verificador))));
+  return { state, verificador, desafio };
+}
+
+const lerJwt = (t: string) => {
+  try {
+    const p = t.split(".")[1] ?? "";
+    return JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(p.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (p.length % 4)) % 4)), (ch) => ch.charCodeAt(0)))) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * Troca o código pelo id_token direto no Google (TLS: a resposta vem do próprio Google, por isso não precisa
+ * conferir a assinatura) e confere emissor, público, validade e e-mail confirmado.
+ */
+export async function voltaDoGoogle(o: { clientId: string; segredo: string; volta: string; code: string; verificador: string }) {
+  const r = await fetch("https://oauth2.googleapis.com/token", {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ code: o.code, client_id: o.clientId, client_secret: o.segredo, redirect_uri: o.volta, grant_type: "authorization_code", code_verifier: o.verificador }),
+  }).catch(() => null);
+  if (!r?.ok) return null;
+  const d = (await r.json().catch(() => null)) as { id_token?: string } | null;
+  const p = d?.id_token ? lerJwt(d.id_token) : null;
+  if (!p) return null;
+  const okEmissor = p.iss === "https://accounts.google.com" || p.iss === "accounts.google.com";
+  if (!okEmissor || p.aud !== o.clientId || typeof p.exp !== "number" || p.exp * 1000 < Date.now()) return null;
+  if (p.email_verified !== true || typeof p.email !== "string" || typeof p.sub !== "string") return null;
+  return { email: p.email, sub: p.sub, nome: typeof p.name === "string" ? p.name : "" };
+}
