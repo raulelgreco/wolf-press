@@ -116,6 +116,21 @@ export default function TextoEnviado({ loaderData: { texto: t } }: Route.Compone
   const [aviso, setAviso] = useState("");
   const [ativa, setAtiva] = useState<string | null>(null);
   const [exibir, setExibir] = useState<Exibir>("marcacao");
+  const [aba, setAba] = useState<keyof typeof ABAS>("revisao");
+  const [folha, setFolha] = useState<Folha>(FOLHA_PADRAO);
+  useEffect(() => {
+    try {
+      setFolha({ ...FOLHA_PADRAO, ...(JSON.parse(localStorage.getItem("folha-word") ?? "{}") as Partial<Folha>) });
+    } catch {}
+  }, []);
+  const mudarFolha = (m: Partial<Folha>) =>
+    setFolha((f) => {
+      const n = { ...f, ...m };
+      try {
+        localStorage.setItem("folha-word", JSON.stringify(n));
+      } catch {}
+      return n;
+    });
   const [tops, setTops] = useState<Record<string, number>>({});
   const [, redesenhar] = useState(0); // depois de marcar o texto (e ao mudar a janela), recalcula a altura dos balões
   const avaliando = t.papel === "organizador" && t.situacao === "enviado";
@@ -267,42 +282,91 @@ export default function TextoEnviado({ loaderData: { texto: t } }: Route.Compone
         </section>
       </div>
 
-      {(avaliando || revisando || comNotas) && (
-        <div className="faixa-revisao" role="toolbar" aria-label="Revisão">
-          <span className="faixa-revisao-aba">Revisão</span>
-          {avaliando && (
-            <div className="faixa-revisao-grupo">
-              <BotaoFaixa icone="balao" rotulo="Novo comentário" desligado={!sel || sel.fim <= sel.inicio} onClick={() => setForm("comentario")} />
-              <BotaoFaixa icone="lapis" rotulo="Sugerir alteração" desligado={!sel} onClick={() => setForm("troca")} />
-              <BotaoFaixa icone="abc" rotulo={revisandoIA ? "Revisando…" : "Ortografia (IA)"} desligado={revisandoIA} onClick={ortografia} />
-            </div>
-          )}
-          <div className="faixa-revisao-grupo">
-            <BotaoFaixa icone="anterior" rotulo="Anterior" desligado={!comNotas} onClick={() => irPara(-1)} />
-            <BotaoFaixa icone="proximo" rotulo="Próximo" desligado={!comNotas} onClick={() => irPara(1)} />
-          </div>
-          {revisando && (
-            <div className="faixa-revisao-grupo">
-              <BotaoFaixa icone="aceitar" rotulo="Aceitar" desligado={!ativaTroca || ativaTroca.estado !== "aberta"} onClick={() => ativaTroca && decidir(ativaTroca.id, "aceitar")} />
-              <BotaoFaixa icone="rejeitar" rotulo="Rejeitar" desligado={!ativaTroca || ativaTroca.estado !== "aberta"} onClick={() => ativaTroca && decidir(ativaTroca.id, "recusar")} />
-              <BotaoFaixa icone="todas" rotulo="Aceitar todas" desligado={!abertas.length} onClick={aceitarTodas} />
-            </div>
-          )}
-          <label className="faixa-revisao-grupo faixa-revisao-exibir">
-            <span>Exibir</span>
-            <select value={exibir} onChange={(e) => setExibir(e.target.value as Exibir)}>
-              <option value="marcacao">Marcação completa</option>
-              <option value="final">Sem marcação (como fica)</option>
-              <option value="original">Original</option>
-            </select>
-          </label>
+      <div className="faixa-revisao" role="toolbar" aria-label="Ferramentas do texto">
+        <div className="faixa-abas" role="tablist" aria-label="Abas das ferramentas">
+          {(["inicio", "layout", "revisao", "exibir"] as const).map((k) => (
+            <button key={k} type="button" role="tab" aria-selected={aba === k} className={aba === k ? "faixa-aba faixa-aba-ativa" : "faixa-aba"} onClick={() => setAba(k)}>
+              {ABAS[k]}
+            </button>
+          ))}
           {revisando && (
             <button type="button" className="btn btn-lima faixa-revisao-concluir" disabled={abertas.length > 0} title={abertas.length ? "Aceite ou rejeite todas as sugestões primeiro" : ""} onClick={concluir}>
               Concluir revisão{abertas.length ? ` (${abertas.length} pendente${abertas.length > 1 ? "s" : ""})` : ""}
             </button>
           )}
         </div>
-      )}
+        <div className="faixa-corpo">
+          {aba === "inicio" && (
+            <>
+              <Grupo nome="Fonte">
+                <Escolha rotulo="Fonte" valor={folha.fonte} muda={(v) => mudarFolha({ fonte: v })} opcoes={FONTES_FOLHA} />
+                <Escolha rotulo="Tamanho" valor={String(folha.tamanho)} muda={(v) => mudarFolha({ tamanho: Number(v) })} opcoes={Object.fromEntries([10, 11, 12, 13, 14, 16].map((n) => [String(n), String(n)]))} />
+              </Grupo>
+              <Grupo nome="Parágrafo">
+                <Escolha rotulo="Entre linhas" valor={String(folha.linhas)} muda={(v) => mudarFolha({ linhas: Number(v) })} opcoes={{ "1": "1,0", "1.15": "1,15", "1.5": "1,5", "2": "2,0" }} />
+                <Escolha rotulo="Alinhamento" valor={folha.alinhar} muda={(v) => mudarFolha({ alinhar: v as Folha["alinhar"] })} opcoes={{ justify: "Justificado", left: "À esquerda" }} />
+                <Escolha rotulo="Recuo da 1ª linha" valor={folha.recuo ? "1" : "0"} muda={(v) => mudarFolha({ recuo: v === "1" })} opcoes={{ "1": "1,25 cm", "0": "Sem recuo" }} />
+              </Grupo>
+              <Grupo nome="Navegar">
+                <BotaoFaixa icone="anterior" rotulo="Anterior" desligado={!comNotas} onClick={() => irPara(-1)} />
+                <BotaoFaixa icone="proximo" rotulo="Próximo" desligado={!comNotas} onClick={() => irPara(1)} />
+              </Grupo>
+            </>
+          )}
+          {aba === "layout" && (
+            <>
+              <Grupo nome="Página">
+                <Escolha rotulo="Margens" valor={folha.margem} muda={(v) => mudarFolha({ margem: v as Folha["margem"] })} opcoes={{ abnt: "ABNT (3-2-3-2 cm)", normal: "Normal (2,5 cm)", estreita: "Estreita (1,27 cm)", larga: "Larga (3 cm)" }} />
+                <Escolha rotulo="Papel" valor={folha.papel} muda={(v) => mudarFolha({ papel: v as Folha["papel"] })} opcoes={{ a4: "A4 (21 × 29,7 cm)", carta: "Carta (21,6 × 27,9 cm)", livro: "Livro (15 × 21 cm)" }} />
+                <Escolha rotulo="Bordas da página" valor={folha.borda} muda={(v) => mudarFolha({ borda: v as Folha["borda"] })} opcoes={{ nenhuma: "Nenhuma", linha: "Linha fina", dupla: "Linha dupla" }} />
+              </Grupo>
+              <Grupo nome="Padrão">
+                <button type="button" className="faixa-revisao-botao" onClick={() => mudarFolha(FOLHA_PADRAO)}>
+                  <span>Voltar ao padrão ABNT</span>
+                </button>
+              </Grupo>
+            </>
+          )}
+          {aba === "revisao" && (
+            <>
+              {avaliando && (
+                <Grupo nome="Comentários">
+                  <BotaoFaixa icone="balao" rotulo="Novo comentário" desligado={!sel || sel.fim <= sel.inicio} onClick={() => setForm("comentario")} />
+                  <BotaoFaixa icone="lapis" rotulo="Sugerir alteração" desligado={!sel} onClick={() => setForm("troca")} />
+                  <BotaoFaixa icone="abc" rotulo={revisandoIA ? "Revisando…" : "Ortografia (IA)"} desligado={revisandoIA} onClick={ortografia} />
+                </Grupo>
+              )}
+              <Grupo nome="Navegar">
+                <BotaoFaixa icone="anterior" rotulo="Anterior" desligado={!comNotas} onClick={() => irPara(-1)} />
+                <BotaoFaixa icone="proximo" rotulo="Próximo" desligado={!comNotas} onClick={() => irPara(1)} />
+              </Grupo>
+              {revisando && (
+                <Grupo nome="Alterações">
+                  <BotaoFaixa icone="aceitar" rotulo="Aceitar" desligado={!ativaTroca || ativaTroca.estado !== "aberta"} onClick={() => ativaTroca && decidir(ativaTroca.id, "aceitar")} />
+                  <BotaoFaixa icone="rejeitar" rotulo="Rejeitar" desligado={!ativaTroca || ativaTroca.estado !== "aberta"} onClick={() => ativaTroca && decidir(ativaTroca.id, "recusar")} />
+                  <BotaoFaixa icone="todas" rotulo="Aceitar todas" desligado={!abertas.length} onClick={aceitarTodas} />
+                </Grupo>
+              )}
+              <Grupo nome="Controle">
+                <Escolha rotulo="Exibir" valor={exibir} muda={(v) => setExibir(v as Exibir)} opcoes={{ marcacao: "Marcação completa", final: "Sem marcação", original: "Original" }} />
+              </Grupo>
+            </>
+          )}
+          {aba === "exibir" && (
+            <>
+              <Grupo nome="Zoom">
+                <BotaoFaixa icone="menos" rotulo="Diminuir" desligado={folha.zoom <= 0.6} onClick={() => mudarFolha({ zoom: Math.round((folha.zoom - 0.1) * 10) / 10 })} />
+                <span className="faixa-zoom">{Math.round(folha.zoom * 100)}%</span>
+                <BotaoFaixa icone="mais" rotulo="Aumentar" desligado={folha.zoom >= 2} onClick={() => mudarFolha({ zoom: Math.round((folha.zoom + 0.1) * 10) / 10 })} />
+              </Grupo>
+              <Grupo nome="Mostrar">
+                <Escolha rotulo="Régua" valor={folha.regua ? "1" : "0"} muda={(v) => mudarFolha({ regua: v === "1" })} opcoes={{ "1": "Com régua", "0": "Sem régua" }} />
+                <Escolha rotulo="Fundo" valor={folha.contraste ? "1" : "0"} muda={(v) => mudarFolha({ contraste: v === "1" })} opcoes={{ "0": "Papel branco", "1": "Alto contraste" }} />
+              </Grupo>
+            </>
+          )}
+        </div>
+      </div>
       {avaliando && <p className="mt-3 max-w-3xl text-left text-sm text-terra">Selecione um trecho (ou clique num ponto do texto para incluir palavras) e use a faixa Revisão. No fim da página, escolha a decisão.</p>}
       {aviso && (
         <p role="alert" className="mt-4 text-[#b3402e]">
@@ -311,7 +375,12 @@ export default function TextoEnviado({ loaderData: { texto: t } }: Route.Compone
       )}
 
       <div className="revisao-grade mt-8">
-        <article ref={artigo} data-exibir={exibir} onMouseUp={aoSelecionar} onKeyUp={aoSelecionar} onTouchEnd={aoSelecionar} className="prosa texto-enviado" />
+        <div className={`mesa-word${folha.contraste ? " mesa-contraste" : ""}`}>
+          <div className="folha-word" style={estiloFolha(folha)} data-borda={folha.borda}>
+            {folha.regua && <div className="regua-word" aria-hidden />}
+            <article ref={artigo} data-exibir={exibir} onMouseUp={aoSelecionar} onKeyUp={aoSelecionar} onTouchEnd={aoSelecionar} className="prosa texto-enviado" />
+          </div>
+        </div>
         {comNotas && (
           <div ref={margem} className="revisao-margem" aria-label="Comentários e sugestões">
             {notas.map((n) => (
@@ -356,6 +425,49 @@ export default function TextoEnviado({ loaderData: { texto: t } }: Route.Compone
 
 const subtitulo = "text-sm font-semibold uppercase tracking-[0.12em] text-mar-escuro";
 
+// ---------- folha como no Word: só a forma de ver (o Word do autor não muda) ----------
+const ABAS = { inicio: "Página Inicial", layout: "Layout", revisao: "Revisão", exibir: "Exibir" } as const;
+type Folha = { fonte: string; tamanho: number; linhas: number; alinhar: "justify" | "left"; recuo: boolean; margem: "abnt" | "normal" | "estreita" | "larga"; papel: "a4" | "carta" | "livro"; borda: "nenhuma" | "linha" | "dupla"; zoom: number; regua: boolean; contraste: boolean };
+const FOLHA_PADRAO: Folha = { fonte: "times", tamanho: 12, linhas: 1.5, alinhar: "justify", recuo: true, margem: "abnt", papel: "a4", borda: "nenhuma", zoom: 1, regua: true, contraste: false };
+const FONTES_FOLHA: Record<string, string> = { times: "Times New Roman", arial: "Arial", garamond: "Garamond", site: "Fonte do site" };
+const PILHA: Record<string, string> = { times: '"Times New Roman", Times, serif', arial: "Arial, Helvetica, sans-serif", garamond: '"EB Garamond", Garamond, serif', site: "inherit" };
+const MARGENS = { abnt: ["3cm", "2cm", "2cm", "3cm"], normal: ["2.5cm", "2.5cm", "2.5cm", "2.5cm"], estreita: ["1.27cm", "1.27cm", "1.27cm", "1.27cm"], larga: ["3cm", "3cm", "3cm", "3cm"] } as const; // cima, direita, baixo, esquerda
+const PAPEL = { a4: ["21cm", "29.7cm"], carta: ["21.59cm", "27.94cm"], livro: ["15cm", "21cm"] } as const;
+const estiloFolha = (f: Folha) =>
+  ({
+    "--folha-largura": PAPEL[f.papel][0],
+    "--folha-altura": PAPEL[f.papel][1],
+    "--folha-fonte": PILHA[f.fonte] ?? "inherit",
+    "--folha-tamanho": `${f.tamanho}pt`,
+    "--folha-linhas": String(f.linhas),
+    "--folha-alinhar": f.alinhar,
+    "--folha-recuo": f.recuo ? "1.25cm" : "0",
+    padding: MARGENS[f.margem].join(" "),
+    zoom: f.zoom,
+  }) as React.CSSProperties;
+function Grupo({ nome, children }: { nome: string; children: React.ReactNode }) {
+  return (
+    <div className="faixa-grupo" role="group" aria-label={nome}>
+      <div className="faixa-grupo-itens">{children}</div>
+      <span className="faixa-grupo-nome">{nome}</span>
+    </div>
+  );
+}
+function Escolha({ rotulo, valor, muda, opcoes }: { rotulo: string; valor: string; muda: (v: string) => void; opcoes: Record<string, string> }) {
+  return (
+    <label className="faixa-escolha">
+      <span>{rotulo}</span>
+      <select value={valor} onChange={(e) => muda(e.target.value)}>
+        {Object.entries(opcoes).map(([k, v]) => (
+          <option key={k} value={k}>
+            {v}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
 const ICONES: Record<string, string> = {
   balao: "M4 5h16v11H9l-5 4z",
   lapis: "M4 20h4L19 9l-4-4L4 16zM14 6l4 4",
@@ -364,6 +476,8 @@ const ICONES: Record<string, string> = {
   aceitar: "M5 12l5 5 9-10",
   rejeitar: "M6 6l12 12M18 6L6 18",
   todas: "M3 12l4 4 7-8M11 15l2 2 8-9",
+  menos: "M5 12h14",
+  mais: "M12 5v14M5 12h14",
   abc: "M3 17l3-9 3 9M4 14h4M12 8v9h3a2.25 2.25 0 0 0 0-4.5H12M12 12.5h2.5a2.25 2.25 0 0 0 0-4.5H12M21 9.5a3 3 0 1 0 0 6",
 };
 function BotaoFaixa({ icone, rotulo, desligado, onClick }: { icone: string; rotulo: string; desligado?: boolean; onClick: () => void }) {

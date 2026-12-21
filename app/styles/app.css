@@ -1431,3 +1431,153 @@
   color: #54656f;
   text-decoration: underline;
 }
+
+/* ---------- Faixa com abas e folha como no Word (app/routes/conta-texto.tsx) ---------- */
+.faixa-revisao {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+  padding: 0;
+  overflow: hidden;
+}
+.faixa-abas {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.15rem;
+  padding: 0.35rem 0.5rem 0;
+  background: var(--color-mar);
+}
+.faixa-aba {
+  padding: 0.4rem 0.9rem;
+  border-radius: 0.5rem 0.5rem 0 0;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: rgb(255 255 255 / 0.85);
+}
+.faixa-aba-ativa {
+  background: var(--color-papel);
+  color: var(--color-terra-escura);
+}
+.faixa-abas .faixa-revisao-concluir {
+  margin: 0 0 0.35rem auto;
+}
+.faixa-corpo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 0.25rem;
+  padding: 0.4rem 0.5rem 0.2rem;
+  background: var(--color-papel);
+}
+.faixa-grupo {
+  display: grid;
+  grid-template-rows: 1fr auto;
+  padding: 0 0.6rem;
+  border-right: 1px solid var(--color-linha);
+}
+.faixa-grupo-itens {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+.faixa-grupo-nome {
+  padding-top: 0.15rem;
+  font-size: 0.68rem;
+  text-align: center;
+  color: var(--color-terra);
+}
+.faixa-escolha {
+  display: grid;
+  gap: 0.1rem;
+  font-size: 0.7rem;
+  color: var(--color-terra);
+}
+.faixa-escolha select {
+  min-height: 2rem;
+  border-radius: 0.4rem;
+  padding: 0.2rem 0.4rem;
+  background: var(--color-creme);
+  font-size: 0.82rem;
+  color: var(--color-terra-escura);
+}
+.faixa-zoom {
+  min-width: 3rem;
+  text-align: center;
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Mesa cinza com a folha branca no meio, como o Word. */
+.mesa-word {
+  min-width: 0;
+  overflow-x: auto;
+  padding: 1.5rem 0.75rem;
+  border-radius: 0.75rem;
+  background: #e6e6e6;
+}
+.mesa-contraste {
+  background: #1b1b1b;
+}
+.folha-word {
+  position: relative;
+  box-sizing: border-box;
+  width: var(--folha-largura);
+  max-width: 100%;
+  min-height: var(--folha-altura);
+  margin-inline: auto;
+  background: #fff;
+  color: #111;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.2), 0 8px 24px -12px rgb(0 0 0 / 0.35);
+}
+.mesa-contraste .folha-word {
+  background: #000;
+  color: #fff;
+}
+.folha-word[data-borda="linha"] {
+  outline: 1px solid #555;
+  outline-offset: -1.2cm;
+}
+.folha-word[data-borda="dupla"] {
+  outline: 3px double #555;
+  outline-offset: -1.2cm;
+}
+.folha-word .texto-enviado {
+  max-width: none;
+  font-family: var(--folha-fonte);
+  font-size: var(--folha-tamanho);
+  line-height: var(--folha-linhas);
+  color: inherit;
+}
+.folha-word .texto-enviado p {
+  margin: 0 0 0.5em;
+  text-align: var(--folha-alinhar);
+  text-indent: var(--folha-recuo);
+  hyphens: auto;
+}
+.folha-word .texto-enviado :is(h2, h3, h4) {
+  font-family: var(--folha-fonte);
+  color: inherit;
+  margin: 1.2em 0 0.6em;
+}
+/* Régua no topo da folha, com marcas a cada centímetro. */
+.regua-word {
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 0.9rem;
+  background:
+    repeating-linear-gradient(to right, #999 0 1px, transparent 1px 1cm),
+    repeating-linear-gradient(to right, #ccc 0 1px, transparent 1px 0.5cm);
+  background-size: 100% 60%, 100% 35%;
+  background-repeat: no-repeat;
+  background-position: bottom, bottom;
+  border-bottom: 1px solid #ddd;
+  opacity: 0.8;
+}
+@media (max-width: 40rem) {
+  .folha-word {
+    width: 100%;
+    min-height: 0;
+    padding: 1.25rem !important;
+  }
+}
