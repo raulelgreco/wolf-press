@@ -1,0 +1,17 @@
+{
+  // Tomada Node (pnpm typecheck:node). node/servidor.ts fica de fora: junta os tipos do Worker e do Node,
+  // que brigam entre si; ele é conferido pela montagem (pnpm build:node) e por test-node/servidor.test.ts.
+  "compilerOptions": {
+    "target": "ES2023",
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "types": ["node"],
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "skipLibCheck": true,
+    "noEmit": true
+  },
+  "include": ["node", "test-node", "vitest.node.config.ts"],
+  "exclude": ["node/servidor.ts"]
+}

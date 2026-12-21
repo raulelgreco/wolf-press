@@ -22,3 +22,6 @@ raul-purpleday.png
 Purple_Day_Maringa.docx
 *.docx
 purpleday-capa.png
+
+# dados do servidor Node (banco, imagens e segredos)
+/dados/

@@ -115,6 +115,18 @@ A demonstração só entra num site **vazio**: se já houver matérias, páginas
 
 O que é de um site só (um mascote desenhado, a arte de uma página, nomes próprios para as seções) fica numa pasta `extensoes/<nome>/`, fora do núcleo. O arquivo `extensoes/<nome>/index.tsx` exporta o que a extensão traz (veja o tipo `Extensao` em `app/extensoes.ts`): emblema e mascote embutidos, arte do cartão do Sobre e textos que trocam os do sistema em cada idioma. Sem nenhuma extensão, o Wolf Press funciona com os textos neutros dele. As atualizações trocam o núcleo e preservam a pasta `extensoes/`.
 
+## Hospedagem comum com Node.js (cPanel)
+
+Além da Cloudflare, o Wolf Press roda em qualquer hospedagem com **Node.js 22.13 ou mais novo** (o banco é o SQLite embutido no Node).
+
+1. No seu computador: `pnpm install && pnpm build && pnpm build:node`.
+2. Envie a pasta do projeto para a hospedagem (precisa de `build/`, `migrations/` e `package.json`; `node_modules` não é necessário).
+3. No cPanel, em **Setup Node.js App**: versão 22 ou mais nova, arquivo de partida `build/node/servidor.mjs`.
+4. Variáveis de ambiente: `SITE_URL` (ex.: `https://seusite.com.br`) e, para os avisos por e-mail, `SMTP_HOST` e `SMTP_USER`.
+5. Inicie o aplicativo. Na primeira partida ele cria a pasta `dados/` com o banco, as imagens e o `segredos.json` (permissão 600, com a chave que protege as chaves de IA). Senhas como `SMTP_PASS` vão nesse arquivo, nunca no código.
+
+Para testar no seu computador: `pnpm build && pnpm build:node && pnpm start` e abra `http://localhost:3000`.
+
 ## Temas
 
 Em **Aparência → Temas** ficam os temas do site. Um tema troca só as **cores, as fontes e a imagem de fundo**; o logo, o ícone, o emblema e o mascote continuam os do site.
