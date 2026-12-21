@@ -73,8 +73,7 @@ const LOGO: Record<string, React.ReactNode> = {
   orcid: (
     <svg viewBox="0 0 24 24" aria-hidden className="size-5">
       <circle cx="12" cy="12" r="12" fill="#A6CE39" />
-      <path fill="#fff" d="M7.2 9.6h1.5v7.6H7.2zM10.4 9.6h4.1c3.9 0 5.6 2.8 5.6 5.3 0 2.7-2.1 5.3-5.6 5.3h-4.1zm1.5 1.4v7.8h2.4c3.4 0 4.2-2.6 4.2-3.9 0-2.1-1.4-3.9-4.3-3.9z" transform="translate(-1 -2)" />
-      <circle cx="7.9" cy="6.3" r=".95" fill="#fff" />
+      <text x="12" y="16.2" textAnchor="middle" fontSize="11" fontWeight="700" fontFamily="Arial, sans-serif" fill="#fff">iD</text>
     </svg>
   ),
 };
