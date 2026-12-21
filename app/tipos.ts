@@ -9,7 +9,7 @@ import { TIPOS_EXTRA } from "../extensoes/tipos";
 
 export type Idioma = "pt" | "en" | "it" | "es";
 export type Nomes = Record<Idioma, string>;
-export type Campo = "subtitle" | "place" | "date" | "fim" | "url" | "image" | "galeria" | "arquivo" | "preco" | "botao" | "body" | "categoria" | "tipo" | "destaque" | "video" | "obrigatorio" | "organizadores";
+export type Campo = "subtitle" | "place" | "date" | "fim" | "url" | "image" | "galeria" | "arquivo" | "preco" | "botao" | "body" | "categoria" | "tipo" | "destaque" | "video" | "obrigatorio" | "organizadores" | "cobranca";
 export type TipoPagina = {
   id: string;
   nome: Nomes;

@@ -7,7 +7,7 @@ import { api, ApiError, fmtData, tituloSite } from "../api";
 
 type Estado = { ativo: boolean; google: boolean; conta: { id: string; email: string; nome: string } | null };
 type MeuTexto = { id: string; titulo: string; situacao: string; enviado: string; chamada: string };
-type Organizo = { id: string; titulo: string; prazo: string; submissoes: { id: string; titulo: string; situacao: string; enviado: string; autor: string; email: string }[] };
+type Organizo = { id: string; titulo: string; prazo: string; submissoes: { id: string; titulo: string; situacao: string; enviado: string; autor: string; email: string; pagamento: string | null }[] };
 export const SITUACAO: Record<string, string> = {
   enviado: "Aguardando avaliação",
   recusado: "Recusado",
@@ -154,6 +154,7 @@ function MinhaArea({ conta, meus, organizo }: { conta: NonNullable<Estado["conta
                     <span className="font-semibold text-terra-escura">{s.titulo}</span>
                     <span className="text-sm text-terra">
                       {s.autor || s.email} · {dia(s.enviado)} · {SITUACAO[s.situacao] ?? s.situacao}
+                      {s.situacao === "aprovado" && (s.pagamento === "pago" ? " · pago" : " · pagamento pendente")}
                     </span>
                   </Link>
                 </li>

@@ -147,6 +147,29 @@ function EditorItemPagina({ pagina, inicial, onFim }: { pagina: Pagina; inicial:
           <input className="campo" maxLength={40} value={e_.extra.preco ?? ""} onChange={(ev) => setExtra({ preco: ev.target.value })} />
         </Campo>
       );
+    if (c === "cobranca") {
+      const cob = e_.extra.cobranca ?? { valor: 0, inclusos: 0, adicional: 0 };
+      const centavos = (v: string) => Math.max(0, Math.round(Number(v.replace(/\./g, "").replace(",", ".")) * 100) || 0);
+      const reais = (n: number) => (n ? (n / 100).toFixed(2).replace(".", ",") : "");
+      return (
+        <Campo key={c} label={rotulo} erro={campos["extra.cobranca"]} dica="O autor paga depois de aprovado, pelo Mercado Pago (Pix ou cartão). Deixe o valor vazio para não cobrar.">
+          <div className="grid gap-3 sm:grid-cols-3">
+            <label className="grid gap-1 text-sm">
+              Valor da publicação (R$)
+              <input className="campo" inputMode="decimal" defaultValue={reais(cob.valor)} onBlur={(ev) => setExtra({ cobranca: { ...cob, valor: centavos(ev.target.value) } })} />
+            </label>
+            <label className="grid gap-1 text-sm">
+              Exemplares inclusos
+              <input className="campo" type="number" min={0} max={1000} value={cob.inclusos} onChange={(ev) => setExtra({ cobranca: { ...cob, inclusos: Math.max(0, Math.floor(Number(ev.target.value) || 0)) } })} />
+            </label>
+            <label className="grid gap-1 text-sm">
+              Exemplar adicional (R$)
+              <input className="campo" inputMode="decimal" defaultValue={reais(cob.adicional)} onBlur={(ev) => setExtra({ cobranca: { ...cob, adicional: centavos(ev.target.value) } })} />
+            </label>
+          </div>
+        </Campo>
+      );
+    }
     if (c === "organizadores")
       return (
         <Campo key={c} label={rotulo} erro={campos["extra.organizadores"]} dica="Separe por vírgula. Cada organizador entra com esse e-mail na área de contas do site. Não aparece no site.">

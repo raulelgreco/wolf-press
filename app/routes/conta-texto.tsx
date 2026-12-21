@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, redirect, useRevalidator } from "react-router";
 import type { Route } from "./+types/conta-texto";
-import { api, ApiError, fmtData, tituloSite } from "../api";
+import { api, ApiError, fmtData, fmtReais, tituloSite } from "../api";
 import { SITUACAO } from "./conta";
 
 type Nota = { id: string; p: number; inicio: number; fim: number; trecho: string; comentario: string; autor: string };
@@ -23,9 +23,17 @@ type Texto = {
   papel: "autor" | "organizador";
   notas: Nota[];
   rodadas: Rodada[];
+  cobranca: { valor: number; inclusos: number; adicional: number } | null;
+  pedido: { status: string; valor: number; adicionais: number; endereco: Endereco; pago: string | null } | null;
 };
+type Endereco = { destinatario: string; cep: string; logradouro: string; numero: string; complemento: string; bairro: string; cidade: string; uf: string; telefone: string };
 
-export async function clientLoader({ params }: Route.ClientLoaderArgs) {
+export async function clientLoader({ params, request }: Route.ClientLoaderArgs) {
+  // Volta do Mercado Pago: confere o pagamento na hora (o aviso do Mercado Pago pode demorar).
+  const q = new URL(request.url).searchParams;
+  const pg = q.get("payment_id") ?? q.get("collection_id");
+  if (q.get("pagamento") === "retorno" && pg && pg !== "null")
+    await api(`/conta/submissoes/${encodeURIComponent(params.id)}/pedido/conferir`, { method: "POST", json: { pagamento: pg } }).catch(() => null);
   try {
     return { texto: await api<Texto>(`/conta/submissoes/${encodeURIComponent(params.id)}`) };
   } catch (e) {
@@ -126,6 +134,8 @@ export default function TextoEnviado({ loaderData: { texto: t } }: Route.Compone
           {t.notas.length ? "Baixar o Word com os comentários" : "Baixar o Word"}
         </a>
       </div>
+
+      {t.situacao === "aprovado" && (t.pedido?.status === "pago" || t.papel === "autor") && <Pagamento texto={t} />}
 
       {t.papel === "autor" && t.situacao === "aprovado_modificacoes" && <NovaVersao id={t.id} parecer={t.rodadas[0]?.parecer ?? ""} aoEnviar={revalidate} />}
 
@@ -320,6 +330,95 @@ function Historico({ texto: t }: { texto: Texto }) {
           </li>
         ))}
       </ul>
+    </section>
+  );
+}
+
+const CAMPOS_END: [keyof Endereco, string, string][] = [
+  ["destinatario", "Quem recebe", "name"],
+  ["cep", "CEP", "postal-code"],
+  ["logradouro", "Rua / avenida", "address-line1"],
+  ["numero", "Número", ""],
+  ["complemento", "Complemento", "address-line2"],
+  ["bairro", "Bairro", ""],
+  ["cidade", "Cidade", "address-level2"],
+  ["uf", "UF", "address-level1"],
+  ["telefone", "Telefone", "tel"],
+];
+
+function Pagamento({ texto: t }: { texto: Texto }) {
+  const [adicionais, setAdicionais] = useState(t.pedido?.adicionais ?? 0);
+  const [fase, setFase] = useState<"" | "indo">("");
+  const [erro, setErro] = useState("");
+  const p = t.pedido;
+  if (p?.status === "pago") {
+    const e = p.endereco;
+    return (
+      <section className="mt-8 grid gap-2 rounded-[1.5rem] bg-lima/30 p-6 text-left">
+        <h2 className={subtitulo}>Pagamento confirmado</h2>
+        <p className="text-terra-escura">
+          {fmtReais(p.valor)}
+          {p.adicionais > 0 && ` · ${p.adicionais} exemplar(es) adicional(is)`}
+          {p.pago && ` · ${fmtData(p.pago, { day: "numeric", month: "long", year: "numeric" })}`}
+        </p>
+        <p className="whitespace-pre-line text-terra">
+          {`Entrega: ${e.destinatario}\n${e.logradouro}, ${e.numero}${e.complemento ? ` — ${e.complemento}` : ""}\n${e.bairro} — ${e.cidade}/${e.uf} — CEP ${e.cep}`}
+        </p>
+      </section>
+    );
+  }
+  const cob = t.cobranca;
+  if (!cob || cob.valor <= 0) return null;
+  const total = cob.valor + adicionais * cob.adicional;
+  async function pagar(ev: FormEvent<HTMLFormElement>) {
+    ev.preventDefault();
+    const f = new FormData(ev.currentTarget);
+    const endereco = Object.fromEntries(CAMPOS_END.map(([k]) => [k, String(f.get(k) ?? "")]));
+    setFase("indo");
+    setErro("");
+    try {
+      const r = await api<{ link: string }>(`/conta/submissoes/${t.id}/pedido`, { method: "POST", json: { adicionais, endereco } });
+      window.location.assign(r.link);
+    } catch (err) {
+      setErro(err instanceof ApiError ? err.message : "Não foi possível abrir o pagamento.");
+      setFase("");
+    }
+  }
+  return (
+    <section className="mt-8 grid gap-4 rounded-[1.5rem] bg-lima/30 p-6 text-left">
+      <h2 className={subtitulo}>Texto aprovado: pagamento e entrega</h2>
+      <p className="text-terra-escura">
+        Publicação: <strong>{fmtReais(cob.valor)}</strong>
+        {cob.inclusos > 0 && `, com ${cob.inclusos} exemplar(es) incluso(s)`}.
+        {cob.adicional > 0 && ` Exemplar adicional: ${fmtReais(cob.adicional)} cada.`}
+      </p>
+      <form onSubmit={pagar} className="grid gap-4">
+        <div className="grid gap-3 sm:grid-cols-2">
+          {CAMPOS_END.map(([k, rotulo, auto]) => (
+            <label key={k} className={`grid gap-1 ${k === "logradouro" || k === "destinatario" ? "sm:col-span-2" : ""}`}>
+              <span className="text-sm font-medium text-terra/80">
+                {rotulo}
+                {k === "complemento" && " (se houver)"}
+              </span>
+              <input name={k} className="campo" required={k !== "complemento"} maxLength={k === "uf" ? 2 : 200} autoComplete={auto || undefined} defaultValue={p?.endereco[k] ?? ""} />
+            </label>
+          ))}
+        </div>
+        {cob.adicional > 0 && (
+          <label className="grid w-fit gap-1">
+            <span className="text-sm font-medium text-terra/80">Exemplares adicionais</span>
+            <input type="number" min={0} max={200} className="campo w-32" value={adicionais} onChange={(e) => setAdicionais(Math.min(200, Math.max(0, Math.floor(Number(e.target.value) || 0))))} />
+          </label>
+        )}
+        <p className="text-lg text-terra-escura">
+          Total: <strong>{fmtReais(total)}</strong>
+        </p>
+        <button type="submit" className="btn btn-lima w-fit" disabled={fase === "indo"}>
+          {fase === "indo" ? "Abrindo o Mercado Pago…" : "Pagar com Mercado Pago (Pix ou cartão)"}
+        </button>
+        {erro && <p className="text-[#b3402e]">{erro}</p>}
+        <p className="text-sm text-terra">O pagamento é feito na página segura do Mercado Pago. Depois você volta para cá e recebe a confirmação por e-mail.</p>
+      </form>
     </section>
   );
 }

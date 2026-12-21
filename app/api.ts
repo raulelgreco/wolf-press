@@ -52,7 +52,7 @@ export type Item = {
   seo: Seo | null;
   tipo: "" | "artigo" | "evento" | "livro" | "capitulo" | "academico" | "area" | "trabalho" | "catalogo" | "info" | "texto" | "email" | "telefone" | "paragrafo" | "opcoes";
   pagina_id?: string | null;
-  extra: { fim?: string; galeria?: string[]; arquivo?: string | null; preco?: string; botao?: { rotulo: string; link: string }; categoria?: string; destaque?: boolean; obrigatorio?: boolean; video?: string; organizadores?: string };
+  extra: { fim?: string; galeria?: string[]; arquivo?: string | null; preco?: string; botao?: { rotulo: string; link: string }; categoria?: string; destaque?: boolean; obrigatorio?: boolean; video?: string; organizadores?: string; cobranca?: { valor: number; inclusos: number; adicional: number } };
 };
 
 /** Página criada no painel (B4); o tipo e o modelo escolhem o desenho (app/tipos.ts, app/modelos/). */
@@ -137,3 +137,6 @@ export function primeiroParagrafo(md: string) {
     resto: bloco ? md.replace(bloco, "").trim() : md,
   };
 }
+
+/** Centavos para "R$ 350,00". */
+export const fmtReais = (centavos: number) => (centavos / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
