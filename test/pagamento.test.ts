@@ -18,6 +18,7 @@ const api = (path: string, init: RequestInit & { json?: unknown } = {}) => {
 const entrar = async (email: string) => {
   const token = await pedirLink(env.DB, email, "/conta");
   const r = await api("/conta/entrar", { method: "POST", json: { token } });
+  await env.DB.prepare("UPDATE contas SET cpf = '52998224725', telefone = '44999990000', instituicao = 'UEM', titulacao = 'mestrado', termos_em = '2026-01-01', nome = CASE WHEN nome = '' THEN ? ELSE nome END WHERE email = ?").bind(email, email).run();
   return { cookie: (r.headers.get("set-cookie") ?? "").split(";")[0]! };
 };
 const hex = (b: ArrayBuffer) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");

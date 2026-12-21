@@ -1,10 +1,10 @@
-// Envio do texto (Word) para uma chamada: pede para entrar (Google ou link no e-mail) e depois mostra o formulário.
+// Envio do texto (Word) para uma chamada: pede para entrar ou se cadastrar, depois os dados completos, e mostra o formulário.
 // Usado pela página da chamada (ex.: extensoes/vox-juris); o servidor está em worker/index.ts (/api/conta/submissoes).
 import { useEffect, useState, type FormEvent } from "react";
 import { Link } from "react-router";
 import { api, ApiError } from "../api";
 
-type Estado = { ativo: boolean; conta: { email: string; nome: string } | null };
+type Estado = { ativo: boolean; conta: { email: string; nome: string; completo: boolean } | null };
 
 export function EnvioTexto({ itemId, voltar }: { itemId: string; voltar: string }) {
   const [estado, setEstado] = useState<Estado | null>(null);
@@ -19,9 +19,18 @@ export function EnvioTexto({ itemId, voltar }: { itemId: string; voltar: string 
   if (!estado.conta)
     return (
       <div className="grid gap-4">
-        <p className="text-lg">Para enviar o seu texto, entre com o Google ou com um link no seu e-mail. Não precisa criar senha.</p>
-        <Link to={`/conta/entrar?destino=${encodeURIComponent(voltar)}`} className="btn btn-lima w-fit">
-          Entrar para enviar
+        <p className="text-lg">Para enviar o seu texto, faça o seu cadastro ou entre (Google, Microsoft, ORCID ou e-mail e senha).</p>
+        <a href={`/conta/entrar?cadastro=1&destino=${encodeURIComponent(voltar)}`} className="btn btn-lima w-fit">
+          Quero me inscrever
+        </a>
+      </div>
+    );
+  if (!estado.conta.completo)
+    return (
+      <div className="grid gap-4">
+        <p className="text-lg">Falta completar os seus dados (CPF, telefone, instituição e titulação) para se inscrever.</p>
+        <Link to="/conta#dados" className="btn btn-lima w-fit">
+          Completar meus dados
         </Link>
       </div>
     );

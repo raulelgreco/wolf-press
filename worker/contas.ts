@@ -1,6 +1,6 @@
 /**
- * Contas de autor (módulo de chamadas para publicação). Sem senha: entram por um link no e-mail (uso único, 15 min)
- * ou pelo Google (OpenID com PKCE). Sessão própria, num cookie diferente do painel: conta de autor nunca abre o painel.
+ * Contas de autor (módulo de chamadas para publicação): e-mail e senha, ou Google, Microsoft e ORCID (OpenID com PKCE).
+ * O link no e-mail (uso único, 15 min) confirma o e-mail e troca a senha. Sessão própria, num cookie diferente do painel: conta de autor nunca abre o painel.
  * O banco guarda só o resumo (sha256) dos códigos de link e de sessão.
  */
 import { b64url } from "./b64";
@@ -25,12 +25,14 @@ export type Papel = (typeof PAPEIS)[number];
 export const nivel = (p: string) => Math.max(0, PAPEIS.indexOf(p as Papel));
 
 /** Cria o link de entrada e devolve o código (vai no e-mail; no banco fica só o resumo). */
-export async function pedirLink(db: D1Database, email: string, destino?: unknown) {
+/** Vínculo com um provedor que só vale depois de a pessoa abrir o link do e-mail. */
+export type Liga = { provedor: "microsoft" | "orcid" | "google"; sub: string; nome: string; sugestao?: string };
+export async function pedirLink(db: D1Database, email: string, destino?: unknown, liga?: Liga) {
   const codigo = novoCodigo();
   await db.prepare("DELETE FROM contas_links WHERE expires_at < ?").bind(agora()).run();
   await db
-    .prepare("INSERT INTO contas_links (token_hash, email, destino, expires_at) VALUES (?, ?, ?, ?)")
-    .bind(await sha256(codigo), emailLimpo(email), destinoSeguro(destino), new Date(Date.now() + MIN_LINK * 60_000).toISOString())
+    .prepare("INSERT INTO contas_links (token_hash, email, destino, expires_at, liga) VALUES (?, ?, ?, ?, ?)")
+    .bind(await sha256(codigo), emailLimpo(email), destinoSeguro(destino), new Date(Date.now() + MIN_LINK * 60_000).toISOString(), liga ? JSON.stringify(liga) : null)
     .run();
   return codigo;
 }
@@ -38,9 +40,9 @@ export async function pedirLink(db: D1Database, email: string, destino?: unknown
 /** Usa o link (uma vez só): devolve e-mail e destino, ou null se não existe ou venceu. */
 export async function usarLink(db: D1Database, codigo: unknown) {
   if (typeof codigo !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(codigo)) return null;
-  const r = await db.prepare("DELETE FROM contas_links WHERE token_hash = ? RETURNING email, destino, expires_at").bind(await sha256(codigo)).first<{ email: string; destino: string; expires_at: string }>();
-  if (!r || r.expires_at < agora()) return null;
-  return { email: r.email, destino: r.destino };
+  const r = await db.prepare("DELETE FROM contas_links WHERE token_hash = ? RETURNING email, destino, expires_at, liga").bind(await sha256(codigo)).first<{ email: string; destino: string; expires_at: string; liga: string | null }>();
+  if (!r || r.expires_at < agora() || !r.email) return null;
+  return { email: r.email, destino: r.destino, liga: r.liga ? (JSON.parse(r.liga) as Liga) : null };
 }
 
 /** Conta do e-mail (cria se não existe); com o Google, liga o identificador e completa o nome vazio. */
@@ -115,10 +117,81 @@ export const lerChamada = (db: D1Database, id: string) =>
     .bind(id)
     .first<Chamada>();
 
+// ---------- Dados do autor ----------
+export const TITULACOES = ["graduando", "graduacao", "especializacao", "mestrando", "mestrado", "doutorando", "doutorado", "pos-doutorado"] as const;
+/** CPF com os dois dígitos verificadores certos (só números na volta). */
+export function cpfValido(cpf: string) {
+  const n = cpf.replace(/\D/g, "");
+  if (n.length !== 11 || /^(\d)\1{10}$/.test(n)) return false;
+  const dv = (k: number) => {
+    let s = 0;
+    for (let i = 0; i < k; i++) s += Number(n[i]) * (k + 1 - i);
+    return ((s * 10) % 11) % 10;
+  };
+  return dv(9) === Number(n[9]) && dv(10) === Number(n[10]);
+}
+export type Perfil = { nome: string; cpf: string; telefone: string; instituicao: string; titulacao: string; lattes: string; orcid: string; termos_em: string | null };
+/** Pronto para enviar texto: dados obrigatórios e aceite dos termos. */
+export const perfilCompleto = (p: Perfil) => !!(p.nome && p.cpf && p.telefone && p.instituicao && p.titulacao && p.termos_em);
+export const lerPerfil = (db: D1Database, id: string) =>
+  db.prepare("SELECT nome, cpf, telefone, instituicao, titulacao, lattes, orcid, termos_em FROM contas WHERE id = ?").bind(id).first<Perfil>();
+
+// ---------- Provedores: Google, Microsoft e ORCID (OpenID Connect, código + PKCE) ----------
+export const PROVEDORES = {
+  google: { ida: "https://accounts.google.com/o/oauth2/v2/auth", token: "https://oauth2.googleapis.com/token", escopo: "openid email profile", coluna: "google_sub" },
+  microsoft: { ida: "https://login.microsoftonline.com/common/oauth2/v2.0/authorize", token: "https://login.microsoftonline.com/common/oauth2/v2.0/token", escopo: "openid email profile", coluna: "microsoft_sub" },
+  orcid: { ida: "https://orcid.org/oauth/authorize", token: "https://orcid.org/oauth/token", escopo: "openid", coluna: "orcid_sub" },
+} as const;
+export type Provedor = keyof typeof PROVEDORES;
+export const ehProvedor = (p: string): p is Provedor => Object.hasOwn(PROVEDORES, p);
+type Ida = { clientId: string; volta: string; state: string; desafio: string };
+export const urlDoProvedor = (p: Provedor, o: Ida) =>
+  `${PROVEDORES[p].ida}?` +
+  new URLSearchParams({ client_id: o.clientId, redirect_uri: o.volta, response_type: "code", scope: PROVEDORES[p].escopo, state: o.state, code_challenge: o.desafio, code_challenge_method: "S256", ...(p === "orcid" ? {} : { prompt: "select_account" }) });
+
+/** Quem voltou do provedor. email só quando o provedor garante que é da pessoa (Google com e-mail confirmado). */
+export async function voltaDoProvedor(p: Provedor, o: { clientId: string; segredo: string; volta: string; code: string; verificador: string }) {
+  if (p === "google") {
+    const g = await voltaDoGoogle(o);
+    return g && { sub: g.sub, nome: g.nome, email: g.email, sugestao: g.email };
+  }
+  const r = await fetch(PROVEDORES[p].token, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
+    body: new URLSearchParams({ code: o.code, client_id: o.clientId, client_secret: o.segredo, redirect_uri: o.volta, grant_type: "authorization_code", code_verifier: o.verificador }),
+  }).catch(() => null);
+  if (!r?.ok) return null;
+  const d = (await r.json().catch(() => null)) as { id_token?: string; name?: string } | null;
+  const t = d?.id_token ? lerJwt(d.id_token) : null;
+  if (!t || t.aud !== o.clientId || typeof t.exp !== "number" || t.exp * 1000 < Date.now() || typeof t.sub !== "string" || !t.sub) return null;
+  if (p === "microsoft") {
+    // Cada organização tem o seu emissor; tem de bater com o tid do próprio token.
+    if (typeof t.tid !== "string" || t.iss !== `https://login.microsoftonline.com/${t.tid}/v2.0`) return null;
+    // O e-mail da Microsoft pode não ter sido conferido: só sugestão, a pessoa confirma pelo link.
+    return { sub: t.sub, nome: typeof t.name === "string" ? t.name : "", email: null, sugestao: typeof t.email === "string" ? t.email : "" };
+  }
+  if (t.iss !== "https://orcid.org") return null;
+  const nome = d?.name || [t.given_name, t.family_name].filter((x) => typeof x === "string").join(" ");
+  return { sub: t.sub, nome: String(nome), email: null, sugestao: "" };
+}
+
+/** Conta já ligada ao provedor; sem ela, null. */
+export const contaDoProvedor = (db: D1Database, p: Provedor, sub: string) =>
+  db.prepare(`SELECT id, email, nome, papel FROM contas WHERE ${PROVEDORES[p].coluna} = ?`).bind(sub).first<Conta>();
+
+/** Liga a conta ao provedor (depois do link do e-mail): grava o identificador, completa nome e, no ORCID, o ORCID do perfil. */
+export async function ligarProvedor(db: D1Database, contaId: string, l: Liga) {
+  if (!ehProvedor(l.provedor)) return;
+  const col = PROVEDORES[l.provedor].coluna;
+  if (await db.prepare(`SELECT 1 FROM contas WHERE ${col} = ? AND id <> ?`).bind(l.sub, contaId).first()) return; // já é de outra conta
+  await db
+    .prepare(`UPDATE contas SET ${col} = ?, nome = CASE WHEN nome = '' THEN ? ELSE nome END, orcid = CASE WHEN ? AND orcid = '' THEN ? ELSE orcid END, updated_at = ? WHERE id = ?`)
+    .bind(l.sub, l.nome.slice(0, 120), l.provedor === "orcid" ? 1 : 0, l.sub, agora(), contaId)
+    .run();
+}
+
 // ---------- Google (OpenID Connect, código + PKCE) ----------
-export const urlDoGoogle = (o: { clientId: string; volta: string; state: string; desafio: string }) =>
-  "https://accounts.google.com/o/oauth2/v2/auth?" +
-  new URLSearchParams({ client_id: o.clientId, redirect_uri: o.volta, response_type: "code", scope: "openid email profile", state: o.state, code_challenge: o.desafio, code_challenge_method: "S256", prompt: "select_account" });
+export const urlDoGoogle = (o: Ida) => urlDoProvedor("google", o);
 
 /** state e verificador PKCE para a ida; o desafio é o sha256 do verificador em base64url. */
 export async function idaAoGoogle() {

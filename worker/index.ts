@@ -30,7 +30,7 @@ import { sessaoValida, SESSION, sha256 } from "./sessao";
 import { montarLivro } from "./livro";
 import { avisoAssinado, criarPreferencia, lerPagamento } from "./pagamento";
 import { comentarDocx, docxParaHtml, ehDocx, textoDoBloco } from "./docx";
-import { apagarConta, nivel, PAPEIS, chamadaAberta, lerChamada, organizadoresDe, type Conta, contaDaSessao, contaDoEmail, COOKIE_CONTA, COOKIE_OAUTH, criarSessao, destinoSeguro, DIAS_SESSAO, encerrarSessao, idaAoGoogle, pedirLink, urlDoGoogle, usarLink, voltaDoGoogle } from "./contas";
+import { apagarConta, nivel, PAPEIS, chamadaAberta, lerChamada, organizadoresDe, type Conta, contaDaSessao, contaDoEmail, COOKIE_CONTA, COOKIE_OAUTH, criarSessao, destinoSeguro, DIAS_SESSAO, encerrarSessao, idaAoGoogle, pedirLink, usarLink, cpfValido, TITULACOES, lerPerfil, perfilCompleto, PROVEDORES, type Provedor, urlDoProvedor, voltaDoProvedor, contaDoProvedor, ligarProvedor, type Liga } from "./contas";
 import { carregarDemo, siteVazio } from "./demo";
 
 type AppEnv = { Bindings: Env };
@@ -387,7 +387,13 @@ app.post("/formularios/:slug", async (c) => {
 // ---------- contas de autor (chamadas para publicação; ligar em config "contas") ----------
 /** Ligadas quando a editora liga na configuração ou quando o site tem uma página de chamadas. */
 const contasLigadas = async (c: Ctx) => (await lerConfig(c.env.DB)).contas.ativo || !!(await c.env.DB.prepare("SELECT 1 FROM paginas WHERE tipo = 'chamadas' LIMIT 1").first());
-const temGoogle = (c: Ctx) => !!(c.env.GOOGLE_CLIENT_ID && c.env.GOOGLE_CLIENT_SECRET);
+const CHAVES: Record<Provedor, (e: Env) => [string | undefined, string | undefined]> = {
+  google: (e) => [e.GOOGLE_CLIENT_ID, e.GOOGLE_CLIENT_SECRET],
+  microsoft: (e) => [e.MICROSOFT_CLIENT_ID, e.MICROSOFT_CLIENT_SECRET],
+  orcid: (e) => [e.ORCID_CLIENT_ID, e.ORCID_CLIENT_SECRET],
+};
+const ligado = (c: Ctx, p: Provedor) => CHAVES[p](c.env).every(Boolean);
+const temGoogle = (c: Ctx) => ligado(c, "google");
 const contaAtual = (c: Ctx) => contaDaSessao(c.env.DB, getCookie(c, COOKIE_CONTA));
 async function abrirSessaoConta(c: Ctx, contaId: string) {
   setCookie(c, COOKIE_CONTA, await criarSessao(c.env.DB, contaId), { path: "/", secure: true, httpOnly: true, sameSite: "Lax", maxAge: DIAS_SESSAO * 86_400 });
@@ -407,7 +413,10 @@ async function enviarEmail(c: Ctx, para: string, assunto: string, texto: string)
 
 app.get("/conta/estado", async (c) => {
   const ativo = await contasLigadas(c);
-  return c.json({ ativo, google: ativo && temGoogle(c), conta: ativo ? await contaAtual(c) : null });
+  const conta = ativo ? await contaAtual(c) : null;
+  const perfil = conta && (await lerPerfil(c.env.DB, conta.id));
+  const provedores = Object.fromEntries((Object.keys(PROVEDORES) as Provedor[]).map((p) => [p, ativo && ligado(c, p)]));
+  return c.json({ ativo, google: ativo && temGoogle(c), provedores, conta: conta && perfil ? { ...conta, ...perfil, completo: perfilCompleto(perfil) } : null });
 });
 
 const LinkInput = z.object({ email: z.string().trim().toLowerCase().pipe(z.email().max(200)), destino: z.string().max(300).optional() });
@@ -429,12 +438,24 @@ app.post("/conta/entrar", async (c) => {
   if (d instanceof Response) return d;
   const l = await usarLink(c.env.DB, d.token);
   if (!l) return fail(c, 400, "Link inválido ou vencido. Peça outro.");
-  await abrirSessaoConta(c, (await contaDoEmail(c.env.DB, l.email)).id);
+  const conta = await contaDoEmail(c.env.DB, l.email);
+  if (l.liga) await ligarProvedor(c.env.DB, conta.id, l.liga);
+  await abrirSessaoConta(c, conta.id);
   return c.json({ ok: true, destino: l.destino });
 });
 
 const SenhaNova = z.string().min(8, "A senha precisa de 8 caracteres ou mais").max(200);
-const CadastroInput = z.object({ nome: z.string().trim().min(2, "Escreva o seu nome").max(120), email: z.string().trim().toLowerCase().pipe(z.email().max(200)), senha: SenhaNova });
+// Dados do autor: obrigatórios para enviar texto (CPF conferido, titulação da lista); Lattes e ORCID opcionais.
+const PerfilCampos = {
+  nome: z.string().trim().min(2, "Escreva o seu nome completo").max(120),
+  cpf: z.string().trim().max(20).refine(cpfValido, "CPF inválido").transform((v) => v.replace(/\D/g, "")),
+  telefone: z.string().trim().min(8, "Escreva o telefone com DDD").max(30),
+  instituicao: z.string().trim().min(2, "Escreva a sua instituição").max(200),
+  titulacao: z.enum(TITULACOES, "Escolha a titulação"),
+  lattes: z.union([z.literal(""), z.url().max(200).refine((u) => /^https?:\/\/(\w+\.)?lattes\.cnpq\.br\//.test(u), "Use o link do Lattes (lattes.cnpq.br)")]).default(""),
+  orcid: z.union([z.literal(""), z.string().trim().regex(/^\d{4}-\d{4}-\d{4}-\d{3}[\dX]$/, "ORCID no formato 0000-0000-0000-0000")]).default(""),
+};
+const CadastroInput = z.object({ ...PerfilCampos, email: z.string().trim().toLowerCase().pipe(z.email().max(200)), senha: SenhaNova, termos: z.literal(true, "Aceite os termos e a política de privacidade") });
 /** Link de confirmação do e-mail (ao clicar, a conta fica confirmada e já entra). */
 async function enviarConfirmacao(c: Ctx, email: string) {
   const link = `${enderecoDoSite(c)}/conta/entrar?t=${await pedirLink(c.env.DB, email, "/conta")}`;
@@ -449,11 +470,11 @@ app.post("/conta/cadastro", async (c) => {
   const ja = await c.env.DB.prepare("SELECT id, confirmado FROM contas WHERE email = ?").bind(d.email).first<{ id: string; confirmado: number }>();
   if (ja?.confirmado) return fail(c, 409, "Este e-mail já tem cadastro. Entre ou use \u201cesqueci a senha\u201d.");
   const hash = await hashPassword(d.senha);
-  if (ja) await c.env.DB.prepare("UPDATE contas SET nome = ?, senha_hash = ?, updated_at = ? WHERE id = ?").bind(d.nome, hash, now(), ja.id).run();
-  else
-    await c.env.DB.prepare("INSERT INTO contas (id, email, nome, senha_hash, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)")
-      .bind(crypto.randomUUID(), d.email, d.nome, hash, now(), now())
-      .run();
+  const id = ja?.id ?? crypto.randomUUID();
+  if (!ja) await c.env.DB.prepare("INSERT INTO contas (id, email, created_at, updated_at) VALUES (?, ?, ?, ?)").bind(id, d.email, now(), now()).run();
+  await c.env.DB.prepare("UPDATE contas SET nome = ?, senha_hash = ?, cpf = ?, telefone = ?, instituicao = ?, titulacao = ?, lattes = ?, orcid = ?, termos_em = ?, updated_at = ? WHERE id = ?")
+    .bind(d.nome, hash, d.cpf, d.telefone, d.instituicao, d.titulacao, d.lattes, d.orcid, now(), now(), id)
+    .run();
   await enviarConfirmacao(c, d.email);
   return c.json({ ok: true });
 });
@@ -482,23 +503,62 @@ app.put("/conta/senha", async (c) => {
   return c.json({ ok: true });
 });
 
-app.get("/conta/google", async (c) => {
-  if (!(await contasLigadas(c)) || !temGoogle(c)) return fail(c, 404, "Entrar com o Google não está ligado");
-  const ida = await idaAoGoogle();
-  setCookie(c, COOKIE_OAUTH, [ida.state, ida.verificador, destinoSeguro(c.req.query("destino"))].join("|"), { path: "/", secure: true, httpOnly: true, sameSite: "Lax", maxAge: 600 });
-  return c.redirect(urlDoGoogle({ clientId: c.env.GOOGLE_CLIENT_ID!, volta: `${enderecoDoSite(c)}/api/conta/google/volta`, state: ida.state, desafio: ida.desafio }), 302);
-});
+// Google, Microsoft e ORCID. Botão de provedor sem chaves volta à tela de entrar com aviso.
+const COOKIE_VINCULO = "__Host-wp_vinculo";
+for (const p of Object.keys(PROVEDORES) as Provedor[]) {
+  const volta = (c: Ctx) => `${enderecoDoSite(c)}/api/conta/${p}/volta`;
+  app.get(`/conta/${p}`, async (c) => {
+    if (!(await contasLigadas(c))) return fail(c, 404, "Contas desligadas");
+    if (!ligado(c, p)) return c.redirect(`/conta/entrar?erro=desligado-${p}`, 302);
+    const ida = await idaAoGoogle();
+    setCookie(c, COOKIE_OAUTH, [ida.state, ida.verificador, destinoSeguro(c.req.query("destino"))].join("|"), { path: "/", secure: true, httpOnly: true, sameSite: "Lax", maxAge: 600 });
+    return c.redirect(urlDoProvedor(p, { clientId: CHAVES[p](c.env)[0]!, volta: volta(c), state: ida.state, desafio: ida.desafio }), 302);
+  });
+  app.get(`/conta/${p}/volta`, async (c) => {
+    const [state, verificador, destino] = (getCookie(c, COOKIE_OAUTH) ?? "").split("|");
+    deleteCookie(c, COOKIE_OAUTH, { path: "/", secure: true });
+    const recusa = () => c.redirect(`/conta/entrar?erro=${p}`, 302);
+    const code = c.req.query("code");
+    if (!(await contasLigadas(c)) || !ligado(c, p) || !state || !verificador || !code || c.req.query("state") !== state) return recusa();
+    const [clientId, segredo] = CHAVES[p](c.env);
+    const g = await voltaDoProvedor(p, { clientId: clientId!, segredo: segredo!, volta: volta(c), code, verificador });
+    if (!g) return recusa();
+    const ja = await contaDoProvedor(c.env.DB, p, g.sub);
+    const conta = ja ?? (g.email && p === "google" ? await contaDoEmail(c.env.DB, g.email, { sub: g.sub, nome: g.nome }) : null);
+    if (conta) {
+      await abrirSessaoConta(c, conta.id);
+      return c.redirect(destinoSeguro(destino), 302);
+    }
+    // Sem e-mail garantido pelo provedor: a pessoa informa o e-mail e confirma pelo link (uma vez só).
+    const codigo = await pedirLink(c.env.DB, "", destino, { provedor: p, sub: g.sub, nome: g.nome, sugestao: g.sugestao });
+    setCookie(c, COOKIE_VINCULO, codigo, { path: "/", secure: true, httpOnly: true, sameSite: "Lax", maxAge: 900 });
+    return c.redirect("/conta/entrar?vincular=1", 302);
+  });
+}
 
-app.get("/conta/google/volta", async (c) => {
-  const [state, verificador, destino] = (getCookie(c, COOKIE_OAUTH) ?? "").split("|");
-  deleteCookie(c, COOKIE_OAUTH, { path: "/", secure: true });
-  const recusa = () => c.redirect("/conta/entrar?erro=google", 302);
-  const code = c.req.query("code");
-  if (!(await contasLigadas(c)) || !temGoogle(c) || !state || !verificador || !code || c.req.query("state") !== state) return recusa();
-  const g = await voltaDoGoogle({ clientId: c.env.GOOGLE_CLIENT_ID!, segredo: c.env.GOOGLE_CLIENT_SECRET!, volta: `${enderecoDoSite(c)}/api/conta/google/volta`, code, verificador });
-  if (!g) return recusa();
-  await abrirSessaoConta(c, (await contaDoEmail(c.env.DB, g.email, { sub: g.sub, nome: g.nome })).id);
-  return c.redirect(destinoSeguro(destino), 302);
+const vinculoPendente = async (c: Ctx, apagar: boolean) => {
+  const codigo = getCookie(c, COOKIE_VINCULO);
+  if (!codigo || !/^[A-Za-z0-9_-]{43}$/.test(codigo)) return null;
+  const sql = apagar ? "DELETE FROM contas_links WHERE token_hash = ? AND email = '' RETURNING liga, destino, expires_at" : "SELECT liga, destino, expires_at FROM contas_links WHERE token_hash = ? AND email = ''";
+  const r = await c.env.DB.prepare(sql).bind(await sha256(codigo)).first<{ liga: string; destino: string; expires_at: string }>();
+  return r && r.expires_at > now() ? { liga: JSON.parse(r.liga) as Liga & { sugestao?: string }, destino: r.destino } : null;
+};
+app.get("/conta/vincular", async (c) => {
+  const v = await vinculoPendente(c, false);
+  if (!v) return fail(c, 404, "Entre de novo pelo botão.");
+  return c.json({ provedor: v.liga.provedor, nome: v.liga.nome, email: v.liga.sugestao ?? "" });
+});
+app.post("/conta/vincular", async (c) => {
+  const d = await body(c, z.object({ email: z.string().trim().toLowerCase().pipe(z.email().max(200)) }));
+  if (d instanceof Response) return d;
+  if (await limited(c, "conta-link", 5, 15 * 60_000)) return fail(c, 429, "Muitos pedidos seguidos. Espere 15 minutos.");
+  const v = await vinculoPendente(c, true);
+  if (!v) return fail(c, 400, "Entre de novo pelo botão.");
+  deleteCookie(c, COOKIE_VINCULO, { path: "/", secure: true });
+  const { provedor, sub, nome } = v.liga;
+  const link = `${enderecoDoSite(c)}/conta/entrar?t=${await pedirLink(c.env.DB, d.email, v.destino, { provedor, sub, nome })}`;
+  await enviarEmail(c, d.email, "Confirme o seu e-mail", `Para confirmar o seu e-mail e entrar, abra este link (vale por 15 minutos e uma vez só):\n\n${link}\n\nSe não foi você, ignore este e-mail.`);
+  return c.json({ ok: true });
 });
 
 app.post("/conta/sair", async (c) => {
@@ -511,9 +571,16 @@ app.post("/conta/sair", async (c) => {
 app.put("/conta/perfil", async (c) => {
   const conta = await contaAtual(c);
   if (!conta) return fail(c, 401, "Entre na sua conta");
-  const d = await body(c, z.object({ nome: z.string().trim().max(120) }));
+  // Só o nome é obrigatório aqui; o que vier é conferido e junta com o que a conta já tem.
+  const { nome, cpf, telefone, instituicao, titulacao, lattes, orcid } = PerfilCampos;
+  const d = await body(c, z.object({ nome, cpf: cpf.optional(), telefone: telefone.optional(), instituicao: instituicao.optional(), titulacao: titulacao.optional(), lattes: lattes.optional(), orcid: orcid.optional(), termos: z.boolean().optional() }));
   if (d instanceof Response) return d;
-  await c.env.DB.prepare("UPDATE contas SET nome = ?, updated_at = ? WHERE id = ?").bind(d.nome, now(), conta.id).run();
+  const atual = (await lerPerfil(c.env.DB, conta.id))!;
+  const { termos, ...vieram } = d;
+  const n = { ...atual, ...Object.fromEntries(Object.entries(vieram).filter(([, v]) => v !== undefined)) } as typeof atual;
+  await c.env.DB.prepare("UPDATE contas SET nome = ?, cpf = ?, telefone = ?, instituicao = ?, titulacao = ?, lattes = ?, orcid = ?, termos_em = ?, updated_at = ? WHERE id = ?")
+    .bind(n.nome, n.cpf, n.telefone, n.instituicao, n.titulacao, n.lattes, n.orcid, atual.termos_em ?? (termos ? now() : null), now(), conta.id)
+    .run();
   return c.json({ ok: true });
 });
 
@@ -562,6 +629,7 @@ app.post("/conta/submissoes", async (c) => {
   if (!(await contasLigadas(c))) return fail(c, 404, "Contas desligadas");
   const conta = await contaAtual(c);
   if (!conta) return fail(c, 401, "Entre na sua conta para enviar");
+  if (!perfilCompleto((await lerPerfil(c.env.DB, conta.id))!)) return fail(c, 400, "Complete o seu cadastro (Minha área) antes de enviar o texto");
   const env = await lerEnvio(c);
   if (env instanceof Response) return env;
   const { f, word } = env;
@@ -1022,7 +1090,7 @@ app.use("/admin/*", requireAdmin);
 // Cadastrados do site (autores, organizadores, editores, admins): lista e nível.
 app.get("/admin/contas", async (c) => {
   const { results } = await c.env.DB.prepare(
-    "SELECT k.id, k.nome, k.email, k.papel, k.confirmado, k.google_sub IS NOT NULL AS google, k.created_at, (SELECT count(*) FROM submissoes s WHERE s.conta_id = k.id) AS textos FROM contas k ORDER BY k.created_at DESC",
+    "SELECT k.id, k.nome, k.email, k.papel, k.confirmado, k.telefone, k.instituicao, k.titulacao, k.orcid, k.lattes, k.google_sub IS NOT NULL AS google, k.created_at, (SELECT count(*) FROM submissoes s WHERE s.conta_id = k.id) AS textos FROM contas k ORDER BY k.created_at DESC",
   ).all();
   return c.json(results);
 });

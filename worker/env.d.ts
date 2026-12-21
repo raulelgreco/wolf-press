@@ -11,6 +11,12 @@ interface Env {
   /** Entrar com o Google nas contas de autor (projeto do próprio site no Google Cloud). Sem os dois, só o link no e-mail. */
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;
+  /** Entrar com a Microsoft (aplicativo no Microsoft Entra, contas pessoais e de organizações). */
+  MICROSOFT_CLIENT_ID?: string;
+  MICROSOFT_CLIENT_SECRET?: string;
+  /** Entrar com o ORCID (credenciais da API pública do ORCID). */
+  ORCID_CLIENT_ID?: string;
+  ORCID_CLIENT_SECRET?: string;
   /** Mercado Pago (pagamento dos autores aprovados nas chamadas): token de acesso e segredo da assinatura dos avisos. */
   MP_ACCESS_TOKEN?: string;
   /** Qualquer valor: o site inteiro fica fora dos buscadores (robots.txt e x-robots-tag). Para site em teste. */

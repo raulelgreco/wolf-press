@@ -17,6 +17,10 @@ export default defineConfig(async () => ({
           KEK: "A".repeat(43) + "=",
           GOOGLE_CLIENT_ID: "cliente-teste",
           GOOGLE_CLIENT_SECRET: "segredo-teste",
+          MICROSOFT_CLIENT_ID: "ms-teste",
+          MICROSOFT_CLIENT_SECRET: "segredo-teste",
+          ORCID_CLIENT_ID: "orcid-teste",
+          ORCID_CLIENT_SECRET: "segredo-teste",
           MP_ACCESS_TOKEN: TOKEN_MP_FALSO,
           MP_WEBHOOK_SECRET: ASSINATURA_MP_FALSA,
           LOCAL_DEV: "0", // testes simulam o site no ar (cadeado, HSTS)

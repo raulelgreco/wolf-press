@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
 import { api, fmtData } from "../../api";
+import { TITULACAO } from "../../components/perfil-autor";
 import { msgErro, useAviso } from "../../components/admin-ui";
 import { Cabeca } from "../ui";
 import { useT } from "../idioma";
 
-type Cadastro = { id: string; nome: string; email: string; papel: string; confirmado: number; google: number; created_at: string; textos: number };
+type Cadastro = { id: string; nome: string; email: string; papel: string; confirmado: number; google: number; created_at: string; textos: number; telefone: string; instituicao: string; titulacao: string; orcid: string; lattes: string };
 const PAPEIS = [
   ["admin", "papelAdmin"],
   ["editor", "papelEditor"],
@@ -43,6 +44,13 @@ export function Cadastrados() {
                   {k.google ? " · Google" : ""} · {fmtData(k.created_at, { day: "numeric", month: "short", year: "numeric" })} · {k.textos} {t.textosEnviados}
                   {!k.confirmado && <em> · {t.semConfirmar}</em>}
                 </span>
+                {(k.instituicao || k.telefone) && (
+                  <span className="truncate text-sm text-terra/80">
+                    {[TITULACAO[k.titulacao], k.instituicao, k.telefone].filter(Boolean).join(" · ")}
+                    {k.orcid && <> · <a className="link" href={`https://orcid.org/${k.orcid}`} target="_blank" rel="noreferrer">ORCID</a></>}
+                    {k.lattes && <> · <a className="link" href={k.lattes} target="_blank" rel="noreferrer">Lattes</a></>}
+                  </span>
+                )}
               </span>
               <label className="flex items-center gap-2 text-sm">
                 <span className="text-terra/80">{t.nivel}</span>

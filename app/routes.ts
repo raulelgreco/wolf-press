@@ -5,7 +5,7 @@ import { index, layout, route, type RouteConfig } from "@react-router/dev/routes
 const publicas = (p: "" | "en" | "it" | "es") => {
   const c = (caminho: string) => (p ? `${p}/${caminho}` : caminho);
   const id = (nome: string) => (p ? `${nome}-${p}` : nome);
-  const conta = p ? [] : [route("conta", "routes/conta.tsx", { id: "conta" }), route("conta/entrar", "routes/conta.tsx", { id: "conta-entrar" }), route("conta/textos/:id", "routes/conta-texto.tsx", { id: "conta-texto" })];
+  const conta = p ? [] : [route("conta", "routes/conta.tsx", { id: "conta" }), route("conta/textos/:id", "routes/conta-texto.tsx", { id: "conta-texto" })];
   return [
     ...conta,
     p ? route(p, "routes/home.tsx", { id: id("home") }) : index("routes/home.tsx"),
@@ -21,5 +21,7 @@ const publicas = (p: "" | "en" | "it" | "es") => {
 export default [
   route("admin", "routes/admin.tsx"),
   route("instalar", "routes/instalar.tsx"),
+  // Tela cheia, fora do cabeçalho e do rodapé do site (como a entrada do painel).
+  route("conta/entrar", "routes/conta-entrar.tsx"),
   layout("routes/publico.tsx", [...publicas(""), ...publicas("en"), ...publicas("it"), ...publicas("es")]),
 ] satisfies RouteConfig;

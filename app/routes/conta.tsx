@@ -4,8 +4,9 @@ import { useState, type FormEvent } from "react";
 import { Link, redirect, useNavigate, useRevalidator } from "react-router";
 import type { Route } from "./+types/conta";
 import { api, ApiError, fmtData, tituloSite } from "../api";
+import { AceiteTermos, CamposAutor, type DadosAutor } from "../components/perfil-autor";
 
-type Estado = { ativo: boolean; google: boolean; conta: { id: string; email: string; nome: string; papel: string } | null };
+type Estado = { ativo: boolean; conta: ({ id: string; email: string; papel: string; completo: boolean; termos_em: string | null } & DadosAutor) | null };
 type MeuTexto = { id: string; titulo: string; situacao: string; enviado: string; chamada: string };
 type Organizo = { id: string; titulo: string; prazo: string; submissoes: { id: string; titulo: string; situacao: string; enviado: string; autor: string; email: string; pagamento: string | null; noLivro: boolean }[] };
 export const SITUACAO: Record<string, string> = {
@@ -15,40 +16,24 @@ export const SITUACAO: Record<string, string> = {
   aprovado: "Aprovado",
 };
 
-export async function clientLoader({ request }: Route.ClientLoaderArgs) {
-  const url = new URL(request.url);
-  const entrar = url.pathname.endsWith("/entrar");
-  const token = url.searchParams.get("t");
-  if (entrar && token) {
-    // O link do e-mail: troca pelo acesso e segue para onde a pessoa ia.
-    try {
-      const r = await api<{ destino: string }>("/conta/entrar", { method: "POST", json: { token } });
-      return redirect(r.destino);
-    } catch (e) {
-      return { entrar, estado: await api<Estado>("/conta/estado"), erro: e instanceof ApiError ? e.message : "Não foi possível entrar.", meus: [], organizo: [] };
-    }
-  }
+export async function clientLoader() {
   const estado = await api<Estado>("/conta/estado");
-  if (!entrar && estado.ativo && !estado.conta) return redirect("/conta/entrar");
-  if (entrar && estado.conta) return redirect(url.searchParams.get("destino") || "/conta");
-  const erro = url.searchParams.get("erro") === "google" ? "Não foi possível entrar com o Google. Tente de novo ou entre com e-mail e senha." : "";
-  const [meus, organizo] = estado.conta && !entrar ? await Promise.all([api<MeuTexto[]>("/conta/submissoes"), api<Organizo[]>("/conta/organizacao")]) : [[], []];
-  return { entrar, estado, erro, meus, organizo };
+  if (estado.ativo && !estado.conta) return redirect("/conta/entrar");
+  const [meus, organizo] = estado.conta ? await Promise.all([api<MeuTexto[]>("/conta/submissoes"), api<Organizo[]>("/conta/organizacao")]) : [[], []];
+  return { estado, meus, organizo };
 }
 
-export function meta({ matches, location }: Route.MetaArgs) {
-  return [{ title: tituloSite(location.pathname.endsWith("/entrar") ? "Entrar" : "Minha área", matches) }, { name: "robots", content: "noindex" }];
+export function meta({ matches }: Route.MetaArgs) {
+  return [{ title: tituloSite("Minha área", matches) }, { name: "robots", content: "noindex" }];
 }
 
 export default function PaginaConta({ loaderData }: Route.ComponentProps) {
-  const { entrar, estado, erro, meus, organizo } = loaderData;
+  const { estado, meus, organizo } = loaderData;
   return (
     <div className="container-site max-w-2xl pt-12 pb-20 sm:pt-16">
       {!estado.ativo ? (
         <p className="text-lg text-terra">Esta área ainda não está aberta.</p>
-      ) : entrar || !estado.conta ? (
-        <Entrar google={estado.google} erroInicial={erro} />
-      ) : (
+      ) : !estado.conta ? null : (
         <MinhaArea conta={estado.conta} meus={meus} organizo={organizo} />
       )}
     </div>
@@ -56,99 +41,6 @@ export default function PaginaConta({ loaderData }: Route.ComponentProps) {
 }
 
 const titulo = "text-[clamp(2.25rem,5vw,3.5rem)] font-bold leading-none tracking-[-0.03em]";
-
-type Modo = "entrar" | "cadastro" | "esqueci";
-
-function Entrar({ google, erroInicial }: { google: boolean; erroInicial: string }) {
-  const navegar = useNavigate();
-  const [modo, setModo] = useState<Modo>("entrar");
-  const [enviando, setEnviando] = useState(false);
-  const [aviso, setAviso] = useState("");
-  const [erro, setErro] = useState(erroInicial);
-  const [nome, setNome] = useState("");
-  const [email, setEmail] = useState("");
-  const [senha, setSenha] = useState("");
-  const destino = typeof window === "undefined" ? "/conta" : new URLSearchParams(window.location.search).get("destino") || "/conta";
-  const trocar = (m: Modo) => {
-    setModo(m);
-    setErro("");
-    setAviso("");
-  };
-
-  async function enviar(e: FormEvent) {
-    e.preventDefault();
-    setEnviando(true);
-    setErro("");
-    try {
-      if (modo === "entrar") {
-        await api("/conta/login", { method: "POST", json: { email, senha } });
-        return navegar(destino);
-      }
-      if (modo === "cadastro") {
-        await api("/conta/cadastro", { method: "POST", json: { nome, email, senha } });
-        setAviso(`Quase pronto: enviamos um link para ${email}. Abra o e-mail e clique nele para confirmar o cadastro (vale por 15 minutos).`);
-      } else {
-        await api("/conta/link", { method: "POST", json: { email, destino: "/conta?senha=nova" } });
-        setAviso(`Se ${email} tiver cadastro, enviamos um link para criar uma senha nova (vale por 15 minutos).`);
-      }
-    } catch (e) {
-      setErro(e instanceof ApiError ? e.message : "Não foi possível enviar. Tente de novo.");
-    } finally {
-      setEnviando(false);
-    }
-  }
-
-  const tituloModo = { entrar: "Entrar", cadastro: "Criar cadastro", esqueci: "Esqueci a senha" }[modo];
-  return (
-    <>
-      <h1 className={titulo}>{tituloModo}</h1>
-      <p className="mt-4 text-lg text-terra">{modo === "esqueci" ? "Mandamos um link para o seu e-mail; por ele você cria uma senha nova." : "Para enviar e acompanhar seus textos."}</p>
-      {google && modo !== "esqueci" && (
-        <a href={`/api/conta/google?destino=${encodeURIComponent(destino)}`} className="btn btn-ghost mt-8 w-fit">
-          {modo === "cadastro" ? "Cadastrar com o Google" : "Entrar com o Google"}
-        </a>
-      )}
-      {aviso ? (
-        <p role="status" className="surgir mt-8 rounded-[1.5rem] bg-lima/40 p-6 text-lg font-semibold text-terra-escura">
-          {aviso}
-        </p>
-      ) : (
-        <form onSubmit={enviar} className="mt-8 grid gap-4">
-          {google && modo !== "esqueci" && <p className="text-sm font-medium text-terra/80">Ou com e-mail e senha:</p>}
-          {modo === "cadastro" && (
-            <label className="grid gap-2">
-              <span className="text-sm font-medium text-terra/80">Nome completo (como deve sair na publicação)</span>
-              <input className="campo" required minLength={2} maxLength={120} autoComplete="name" value={nome} onChange={(e) => setNome(e.target.value)} />
-            </label>
-          )}
-          <label className="grid gap-2">
-            <span className="text-sm font-medium text-terra/80">E-mail</span>
-            <input className="campo" type="email" required maxLength={200} autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} />
-          </label>
-          {modo !== "esqueci" && (
-            <label className="grid gap-2">
-              <span className="text-sm font-medium text-terra/80">{modo === "cadastro" ? "Crie uma senha (8 caracteres ou mais)" : "Senha"}</span>
-              <input className="campo" type="password" required minLength={modo === "cadastro" ? 8 : 1} maxLength={200} autoComplete={modo === "cadastro" ? "new-password" : "current-password"} value={senha} onChange={(e) => setSenha(e.target.value)} />
-            </label>
-          )}
-          <button type="submit" className="btn btn-lima w-fit" disabled={enviando}>
-            {enviando ? "Enviando…" : { entrar: "Entrar", cadastro: "Criar cadastro", esqueci: "Receber o link" }[modo]}
-          </button>
-        </form>
-      )}
-      {erro && (
-        <p role="alert" className="surgir mt-4 text-[#b3402e]">
-          {erro}
-        </p>
-      )}
-      <p className="mt-8 flex flex-wrap gap-x-6 gap-y-2 text-terra">
-        {modo !== "entrar" && <button type="button" className="underline underline-offset-4" onClick={() => trocar("entrar")}>Já tenho cadastro</button>}
-        {modo !== "cadastro" && <button type="button" className="underline underline-offset-4" onClick={() => trocar("cadastro")}>Criar cadastro</button>}
-        {modo === "entrar" && <button type="button" className="underline underline-offset-4" onClick={() => trocar("esqueci")}>Esqueci a senha</button>}
-      </p>
-    </>
-  );
-}
 
 /** Senha da conta: criar (quem entrou pelo Google ou pelo link de "esqueci a senha") ou trocar. */
 function Senha() {
@@ -189,15 +81,23 @@ const dia = (s: string) => fmtData(s, { day: "numeric", month: "short", year: "n
 function MinhaArea({ conta, meus, organizo }: { conta: NonNullable<Estado["conta"]>; meus: MeuTexto[]; organizo: Organizo[] }) {
   const navegar = useNavigate();
   const { revalidate } = useRevalidator();
-  const [nome, setNome] = useState(conta.nome);
+  const [dados, setDados] = useState<DadosAutor>({ nome: conta.nome, cpf: conta.cpf, telefone: conta.telefone, instituicao: conta.instituicao, titulacao: conta.titulacao, lattes: conta.lattes, orcid: conta.orcid });
+  const [termos, setTermos] = useState(false);
+  const [erros, setErros] = useState<Record<string, string>>({});
   const [aviso, setAviso] = useState("");
   const [apagando, setApagando] = useState(false);
 
   async function salvar(e: FormEvent) {
     e.preventDefault();
-    await api("/conta/perfil", { method: "PUT", json: { nome } });
-    setAviso("Nome salvo.");
-    revalidate();
+    setErros({});
+    try {
+      await api("/conta/perfil", { method: "PUT", json: { ...dados, termos } });
+      setAviso("Dados salvos.");
+      revalidate();
+    } catch (e) {
+      setAviso(e instanceof ApiError ? e.message : "Não foi possível salvar.");
+      if (e instanceof ApiError) setErros(e.campos);
+    }
   }
   const sair = async () => {
     await api("/conta/sair", { method: "POST" });
@@ -214,6 +114,11 @@ function MinhaArea({ conta, meus, organizo }: { conta: NonNullable<Estado["conta
       <p className="mt-4 text-lg text-terra">
         Você entrou como <strong>{conta.email}</strong>.
       </p>
+      {!conta.completo && (
+        <a href="#dados" className="mt-6 block rounded-[1.25rem] bg-lima/35 p-5 font-semibold text-terra-escura">
+          Complete os seus dados (CPF, telefone, instituição e titulação) para se inscrever nas chamadas.
+        </a>
+      )}
       {(conta.papel === "editor" || conta.papel === "admin") && (
         <a href="/admin" className="btn btn-lima mt-6 w-fit">
           Abrir o painel
@@ -266,14 +171,13 @@ function MinhaArea({ conta, meus, organizo }: { conta: NonNullable<Estado["conta
         )}
       </section>
 
-      <form onSubmit={salvar} className="mt-10 grid gap-4">
-        <label className="grid gap-2">
-          <span className="text-sm font-medium text-terra/80">Seu nome completo (como deve sair na publicação)</span>
-          <input className="campo" required maxLength={120} autoComplete="name" value={nome} onChange={(e) => setNome(e.target.value)} />
-        </label>
-        <div className="flex flex-wrap items-center gap-4">
+      <form id="dados" onSubmit={salvar} className="mt-12 grid gap-4 sm:grid-cols-2">
+        <h2 className="text-sm font-semibold uppercase tracking-[0.12em] text-mar-escuro sm:col-span-2">Seus dados</h2>
+        <CamposAutor v={dados} muda={(k, v) => setDados((d) => ({ ...d, [k]: v }))} erros={erros} />
+        {!conta.termos_em && <AceiteTermos marcado={termos} muda={setTermos} />}
+        <div className="flex flex-wrap items-center gap-4 sm:col-span-2">
           <button type="submit" className="btn btn-lima w-fit">
-            Salvar nome
+            Salvar dados
           </button>
           {aviso && (
             <span role="status" className="text-terra">

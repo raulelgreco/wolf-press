@@ -64,6 +64,7 @@ describe("organizador gera o livro da chamada", () => {
   const entrar = async (email: string) => {
     const token = await pedirLink(env.DB, email, "/conta");
     const r = await SELF.fetch(`${ORIGIN}/api/conta/entrar`, { method: "POST", headers: { origin: ORIGIN, "content-type": "application/json", "cf-connecting-ip": `4.4.4.${ip++}` }, body: JSON.stringify({ token }) });
+    await env.DB.prepare("UPDATE contas SET cpf = '52998224725', telefone = '44999990000', instituicao = 'UEM', titulacao = 'mestrado', termos_em = '2026-01-01', nome = CASE WHEN nome = '' THEN ? ELSE nome END WHERE email = ?").bind(email, email).run();
     return (r.headers.get("set-cookie") ?? "").split(";")[0]!;
   };
   const gerar = (cookie: string, dados: unknown, arquivo?: Uint8Array) => {

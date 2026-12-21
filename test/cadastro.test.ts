@@ -30,9 +30,10 @@ beforeAll(async () => {
 
 describe("cadastro com senha", () => {
   const SENHA = "senha-boa-123";
+  const DADOS = { cpf: "529.982.247-25", telefone: "(44) 99999-0000", instituicao: "UEM", titulacao: "doutorado", termos: true };
   it("cria a conta, pede confirmação do e-mail e só então entra com a senha", async () => {
-    expect((await api("/conta/cadastro", { method: "POST", json: { nome: "Ana", email: "ana.cad@exemplo.com", senha: "curta" } })).status).toBe(400);
-    expect((await api("/conta/cadastro", { method: "POST", json: { nome: "Ana", email: "ana.cad@exemplo.com", senha: SENHA } })).status).toBe(200);
+    expect((await api("/conta/cadastro", { method: "POST", json: { ...DADOS, nome: "Ana", email: "ana.cad@exemplo.com", senha: "curta" } })).status).toBe(400);
+    expect((await api("/conta/cadastro", { method: "POST", json: { ...DADOS, nome: "Ana", email: "ana.cad@exemplo.com", senha: SENHA } })).status).toBe(200);
     const linha = await env.DB.prepare("SELECT nome, papel, confirmado, senha_hash FROM contas WHERE email = 'ana.cad@exemplo.com'").first<{ nome: string; papel: string; confirmado: number; senha_hash: string }>();
     expect(linha).toMatchObject({ nome: "Ana", papel: "autor", confirmado: 0 });
     expect(linha!.senha_hash).not.toContain(SENHA);
@@ -47,7 +48,7 @@ describe("cadastro com senha", () => {
   });
 
   it("e-mail já confirmado não se cadastra de novo", async () => {
-    expect((await api("/conta/cadastro", { method: "POST", json: { nome: "Outra", email: "ana.cad@exemplo.com", senha: "outra-senha-123" } })).status).toBe(409);
+    expect((await api("/conta/cadastro", { method: "POST", json: { ...DADOS, nome: "Outra", email: "ana.cad@exemplo.com", senha: "outra-senha-123" } })).status).toBe(409);
   });
 
   it("esqueci a senha: o link do e-mail entra e a pessoa grava uma senha nova", async () => {
