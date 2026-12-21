@@ -9,6 +9,7 @@ import { hashPassword, verifyPassword } from "./password";
 import { entrar, usuarioDaSessao } from "./usuarios";
 import { InstalarInput, instalacaoPendente, instalar } from "./instalar";
 import { CHAVES_PUBLICAS, consultarAtualizacao, ENDERECO_VERSAO } from "./versoes";
+import { bancoEmDia } from "./migracoes";
 import { version as VERSAO_INSTALADA } from "../package.json";
 import { seal, importKek } from "./aead";
 import { PROVIDERS, testConnection, type AiProvider } from "./ai";
@@ -1346,10 +1347,18 @@ export default {
     // Sempre com cadeado; e um endereço só para o Google: www → sem www.
     if ((url.protocol === "http:" && !local) || url.hostname.startsWith("www."))
       return Response.redirect(`https://${url.hostname.replace(/^www\./, "")}${url.pathname}${url.search}`, 301);
+    // Depois de uma atualização pelo painel, a primeira visita aplica as mudanças de banco que faltam.
+    try {
+      await bancoEmDia(env.DB);
+    } catch (e) {
+      console.error(e);
+      return comSeguranca(new Response("O site está terminando uma atualização. Tente de novo em instantes.", { status: 503, headers: { "retry-after": "30", "content-type": "text/plain; charset=utf-8" } }), url, local);
+    }
     return comSeguranca(await rotear(req, env, ctx, url), url, local);
   },
   // A cada 10 minutos: traduz o que ficou pendente (chave nova, falha passageira, limite do provedor).
   async scheduled(_e: ScheduledController, env: Env, ctx: ExecutionContext) {
+    await bancoEmDia(env.DB);
     ctx.waitUntil(resumosPendentes(env, 5).then(() => rodarPendentes(env, 9)));
     // Lixeira guarda por 30 dias; tentativas de login/contato e sessões vencidas não precisam ficar.
     ctx.waitUntil(
