@@ -27,6 +27,7 @@ import { amostraDaFonte, catalogo, ErroFonte, fontesInstaladas, instalarFonte } 
 import { abrirZip, ErroTema, fontesParaTema, lerZipTema, MAX_ZIP, resolverFontes, zipDoTema, type TemaJson } from "./temas";
 import { temaDoWordPress, type Relatorio } from "./wordpress";
 import { sessaoValida, SESSION, sha256 } from "./sessao";
+import { montarLivro } from "./livro";
 import { avisoAssinado, criarPreferencia, lerPagamento } from "./pagamento";
 import { comentarDocx, docxParaHtml, ehDocx, textoDoBloco } from "./docx";
 import { apagarConta, chamadaAberta, lerChamada, organizadoresDe, type Conta, contaDaSessao, contaDoEmail, COOKIE_CONTA, COOKIE_OAUTH, criarSessao, destinoSeguro, DIAS_SESSAO, encerrarSessao, idaAoGoogle, pedirLink, urlDoGoogle, usarLink, voltaDoGoogle } from "./contas";
@@ -134,7 +135,7 @@ app.use(async (c, next) => {
 
 // Corpo grande demais só serve para gastar o servidor: 1 MB para dados, 5 MB para imagem (conferido no envio).
 app.use(async (c, next) => {
-  if (["GET", "HEAD", "OPTIONS"].includes(c.req.method) || c.req.path === "/api/admin/media" || /^\/api\/conta\/submissoes(\/[0-9a-f-]{36}\/versoes)?$/.test(c.req.path) || c.req.path === "/api/admin/temas") return next();
+  if (["GET", "HEAD", "OPTIONS"].includes(c.req.method) || c.req.path === "/api/admin/media" || /^\/api\/conta\/(submissoes(\/[0-9a-f-]{36}\/versoes)?|organizacao\/[^/]+\/livro)$/.test(c.req.path) || c.req.path === "/api/admin/temas") return next();
   const tam = c.req.header("content-length");
   // Envio "em pedaços" (sem tamanho declarado) não passa: navegadores sempre declaram.
   if (c.req.raw.body && tam === undefined) return fail(c, 413, "Envio sem tamanho declarado");
@@ -486,15 +487,16 @@ const SubmissaoInput = z.object({
 });
 
 /** Lê o envio (formulário com o arquivo Word): tamanho, limite de envios, arquivo conferido e convertido. */
-async function lerEnvio(c: Ctx) {
+async function lerEnvio(c: Ctx, opcional = false) {
   const tam = Number(c.req.header("content-length") ?? NaN);
   if (!(tam <= MAX_WORD + 100_000)) return fail(c, 413, "Arquivo acima de 10 MB");
-  if (await limited(c, "submissao", 10, 60 * 60_000)) return fail(c, 429, "Muitos envios seguidos. Espere uma hora.");
+  // Organizador (opcional = livro) já foi conferido; o limite é para os envios dos autores.
+  if (!opcional && (await limited(c, "submissao", 10, 60 * 60_000))) return fail(c, 429, "Muitos envios seguidos. Espere uma hora.");
   const f = await c.req.formData().catch(() => null);
   if (!f) return fail(c, 400, "Envio inválido");
   const arq = f.get("arquivo");
   const word = await (async () => {
-    if (!(arq instanceof File) || arq.size === 0) return fail(c, 400, "Anexe o texto em Word (.docx)");
+    if (!(arq instanceof File) || arq.size === 0) return opcional ? null : fail(c, 400, "Anexe o texto em Word (.docx)");
     if (arq.size > MAX_WORD) return fail(c, 413, "Arquivo acima de 10 MB");
     const bytes = new Uint8Array(await arq.arrayBuffer());
     if (!ehDocx(bytes)) return fail(c, 415, "Envie o texto em Word (.docx)");
@@ -520,7 +522,7 @@ app.post("/conta/submissoes", async (c) => {
   if (!chamada) return fail(c, 404, "Chamada não encontrada");
   if (!chamadaAberta(chamada.date)) return fail(c, 400, "As inscrições desta chamada estão encerradas");
   if (word instanceof Response) return word;
-  const { bytes, html, nome } = word;
+  const { bytes, html, nome } = word!; // obrigatório aqui (lerEnvio sem "opcional")
   const id = crypto.randomUUID();
   const chave = `submissoes/${id}/1.docx`;
   await c.env.MEDIA.put(chave, bytes, { httpMetadata: { contentType: MIME_DOCX } });
@@ -567,9 +569,71 @@ app.get("/conta/organizacao", async (c) => {
     )
       .bind(ch.id)
       .all();
-    out.push({ id: ch.id, titulo: ch.title, prazo: ch.date, submissoes: results });
+    const cobra = (cobrancaDe(ch.extra)?.valor ?? 0) > 0;
+    // noLivro: aprovado e, se a chamada cobra, pago (pagamento antes do livro).
+    out.push({ id: ch.id, titulo: ch.title, prazo: ch.date, submissoes: results.map((s) => ({ ...s, noLivro: s.situacao === "aprovado" && (!cobra || s.pagamento === "pago") })) });
   }
   return c.json(out);
+});
+
+const LivroInput = z.object({
+  ordem: z.array(z.string().max(64)).min(1, "Escolha os textos do livro").max(500),
+  subtitulo: z.string().trim().max(300).default(""),
+  organizadores: z.string().trim().max(500).default(""),
+  nota: z.string().max(50_000).default(""),
+  prefacio: z.string().max(50_000).default(""),
+  tituloOrganizadores: z.string().trim().max(300).default(""),
+  autoresOrganizadores: z.string().trim().max(500).default(""),
+});
+
+/** Livro final em Word: textos aprovados (e pagos, se a chamada cobra) na ordem do organizador; "organizadores" na ordem marca o artigo enviado junto. */
+app.post("/conta/organizacao/:item/livro", async (c) => {
+  const conta = await contaAtual(c);
+  if (!conta) return fail(c, 401, "Entre na sua conta");
+  const ch = (await chamadasDoOrganizador(c.env.DB, conta)).find((x) => x.id === c.req.param("item"));
+  if (!ch) return fail(c, 404, "Chamada não encontrada");
+  const env = await lerEnvio(c, true);
+  if (env instanceof Response) return env;
+  const word = env.word;
+  if (word instanceof Response) return word;
+  let bruto: unknown;
+  try {
+    bruto = JSON.parse(String(env.f.get("dados") ?? ""));
+  } catch {
+    return fail(c, 400, "Envio inválido");
+  }
+  const d = LivroInput.safeParse(bruto);
+  if (!d.success) return fail(c, 400, d.error.issues[0]?.message ?? "Dados inválidos");
+  const { ordem } = d.data;
+  if (new Set(ordem).size !== ordem.length) return fail(c, 400, "Texto repetido na ordem");
+  const cobra = (cobrancaDe(ch.extra)?.valor ?? 0) > 0;
+  const { results } = await c.env.DB.prepare(
+    "SELECT s.id, s.titulo, s.coautores, k.nome, k.email, (SELECT html FROM submissoes_versoes v WHERE v.submissao_id = s.id ORDER BY v.numero DESC LIMIT 1) AS html FROM submissoes s JOIN contas k ON k.id = s.conta_id WHERE s.item_id = ? AND s.situacao = 'aprovado'" +
+      (cobra ? " AND EXISTS (SELECT 1 FROM pedidos p WHERE p.submissao_id = s.id AND p.status = 'pago')" : ""),
+  )
+    .bind(ch.id)
+    .all<{ id: string; titulo: string; coautores: string; nome: string; email: string; html: string | null }>();
+  const prontos = new Map(results.map((r) => [r.id, r]));
+  const capitulos = [];
+  for (const id of ordem) {
+    if (id === "organizadores") {
+      if (!word) return fail(c, 400, "Anexe o artigo dos organizadores em Word (.docx)");
+      capitulos.push({ titulo: d.data.tituloOrganizadores || "Artigo dos organizadores", autores: d.data.autoresOrganizadores || d.data.organizadores, html: word.html });
+      continue;
+    }
+    const r = prontos.get(id);
+    if (!r) return fail(c, 400, cobra ? "Só entram textos aprovados e pagos" : "Só entram textos aprovados");
+    capitulos.push({ titulo: r.titulo, autores: [r.nome || r.email, r.coautores].filter(Boolean).join(", "), html: r.html ?? "" });
+  }
+  const bytes = montarLivro({ titulo: ch.title, subtitulo: d.data.subtitulo, organizadores: d.data.organizadores, nota: d.data.nota, prefacio: d.data.prefacio, capitulos });
+  const nome = `${ch.title.replace(/[^\p{L}\p{N} ._-]/gu, "").trim().slice(0, 80) || "livro"}.docx`;
+  return new Response(bytes as Uint8Array<ArrayBuffer>, {
+    headers: {
+      "content-type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      "content-disposition": `attachment; filename="livro.docx"; filename*=UTF-8''${encodeURIComponent(nome)}`,
+      "cache-control": "no-store",
+    },
+  });
 });
 
 type Versao = { id: string; numero: number; arquivo: string; nome: string; html: string; decisao: string; parecer: string; created_at: string };
@@ -701,7 +765,7 @@ app.post("/conta/submissoes/:id/versoes", async (c) => {
   const env = await lerEnvio(c);
   if (env instanceof Response) return env;
   if (env.word instanceof Response) return env.word;
-  const { bytes, html, nome } = env.word;
+  const { bytes, html, nome } = env.word!; // obrigatório aqui (lerEnvio sem "opcional")
   const numero = t.v.numero + 1;
   const chave = `submissoes/${t.s.id}/${numero}.docx`;
   await c.env.MEDIA.put(chave, bytes, { httpMetadata: { contentType: MIME_DOCX } });
