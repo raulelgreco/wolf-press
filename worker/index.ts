@@ -27,6 +27,7 @@ import { amostraDaFonte, catalogo, ErroFonte, fontesInstaladas, instalarFonte } 
 import { abrirZip, ErroTema, fontesParaTema, lerZipTema, MAX_ZIP, resolverFontes, zipDoTema, type TemaJson } from "./temas";
 import { temaDoWordPress, type Relatorio } from "./wordpress";
 import { sessaoValida, SESSION, sha256 } from "./sessao";
+import { avisoAssinado, criarPreferencia, lerPagamento } from "./pagamento";
 import { comentarDocx, docxParaHtml, ehDocx, textoDoBloco } from "./docx";
 import { apagarConta, chamadaAberta, lerChamada, organizadoresDe, type Conta, contaDaSessao, contaDoEmail, COOKIE_CONTA, COOKIE_OAUTH, criarSessao, destinoSeguro, DIAS_SESSAO, encerrarSessao, idaAoGoogle, pedirLink, urlDoGoogle, usarLink, voltaDoGoogle } from "./contas";
 import { carregarDemo, siteVazio } from "./demo";
@@ -145,6 +146,8 @@ app.use(async (c, next) => {
 // CSRF: toda gravação precisa vir do próprio site (ou de uma origem listada). O cookie Lax é a segunda camada.
 app.use(async (c, next) => {
   if (["GET", "HEAD", "OPTIONS"].includes(c.req.method)) return next();
+  // Aviso do Mercado Pago vem de fora (sem origin): vale só com a assinatura, conferida na própria rota.
+  if (c.req.path === "/api/pagamentos/mercadopago") return next();
   const origin = c.req.header("origin");
   const allowed = new Set([new URL(c.req.url).origin, ...c.env.ALLOWED_ORIGINS.split(",").map((s) => s.trim())]);
   if (!origin || !allowed.has(origin)) return fail(c, 403, "Origem não permitida");
@@ -560,7 +563,7 @@ app.get("/conta/organizacao", async (c) => {
   const out = [];
   for (const ch of chamadas) {
     const { results } = await c.env.DB.prepare(
-      "SELECT s.id, s.titulo, s.situacao, s.created_at AS enviado, k.nome AS autor, k.email FROM submissoes s JOIN contas k ON k.id = s.conta_id WHERE s.item_id = ? ORDER BY s.created_at",
+      "SELECT s.id, s.titulo, s.situacao, s.created_at AS enviado, k.nome AS autor, k.email, (SELECT status FROM pedidos p WHERE p.submissao_id = s.id ORDER BY p.status = 'pago' DESC LIMIT 1) AS pagamento FROM submissoes s JOIN contas k ON k.id = s.conta_id WHERE s.item_id = ? ORDER BY s.created_at",
     )
       .bind(ch.id)
       .all();
@@ -603,7 +606,14 @@ app.get("/conta/submissoes/:id", async (c) => {
   )
     .bind(s.id)
     .all();
-  return c.json({ id: s.id, titulo: s.titulo, resumo: s.resumo, coautores: s.coautores, situacao: s.situacao, chamada: s.chamada, autor: s.autor, email: s.email, enviado: s.created_at, versao: v?.numero ?? 0, html: v?.html ?? "", papel, notas, rodadas });
+  const pedido = await c.env.DB.prepare("SELECT status, valor, adicionais, endereco, pago_at AS pago FROM pedidos WHERE submissao_id = ? ORDER BY status = 'pago' DESC, updated_at DESC LIMIT 1")
+    .bind(s.id)
+    .first<{ status: string; valor: number; adicionais: number; endereco: string; pago: string | null }>();
+  return c.json({
+    id: s.id, titulo: s.titulo, resumo: s.resumo, coautores: s.coautores, situacao: s.situacao, chamada: s.chamada, autor: s.autor, email: s.email, enviado: s.created_at, versao: v?.numero ?? 0, html: v?.html ?? "", papel, notas, rodadas,
+    cobranca: cobrancaDe(s.extra),
+    pedido: pedido ? { ...pedido, endereco: JSON.parse(pedido.endereco) as unknown } : null,
+  });
 });
 
 app.get("/conta/submissoes/:id/arquivo", async (c) => {
@@ -702,6 +712,113 @@ app.post("/conta/submissoes/:id/versoes", async (c) => {
   for (const e of organizadoresDe(t.s.extra))
     await enviarEmail(c, e, `Nova versão: ${t.s.titulo}`, `${conta.nome || conta.email} enviou a versão ${numero} de "${t.s.titulo}" (chamada "${t.s.chamada}").\n\nPara ler e avaliar: ${enderecoDoSite(c)}/conta/textos/${t.s.id}`);
   return c.json({ ok: true, versao: numero });
+});
+
+// ---------- pagamento do autor aprovado (Mercado Pago, Checkout Pro) ----------
+type Cobranca = { valor: number; inclusos: number; adicional: number };
+const cobrancaDe = (extra: string): Cobranca | null => {
+  try {
+    return (JSON.parse(extra || "{}") as { cobranca?: Cobranca }).cobranca ?? null;
+  } catch {
+    return null;
+  }
+};
+const reais = (centavos: number) => Math.round(centavos) / 100;
+const fmtReais = (centavos: number) => reais(centavos).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+const EnderecoInput = z.object({
+  destinatario: z.string().trim().min(3, "Escreva o nome de quem recebe").max(120),
+  cep: z.string().trim().regex(/^\d{5}-?\d{3}$/, "CEP inválido"),
+  logradouro: z.string().trim().min(2, "Escreva a rua").max(200),
+  numero: z.string().trim().min(1, "Escreva o número").max(20),
+  complemento: z.string().trim().max(100).default(""),
+  bairro: z.string().trim().min(2, "Escreva o bairro").max(100),
+  cidade: z.string().trim().min(2, "Escreva a cidade").max(100),
+  uf: z.string().trim().toUpperCase().regex(/^[A-Z]{2}$/, "UF com 2 letras"),
+  telefone: z.string().trim().min(8, "Escreva um telefone").max(40),
+});
+const PedidoInput = z.object({ adicionais: z.number().int().min(0).max(200), endereco: EnderecoInput });
+
+app.post("/conta/submissoes/:id/pedido", async (c) => {
+  const conta = await contaAtual(c);
+  if (!conta) return fail(c, 401, "Entre na sua conta");
+  const t = await textoDaConta(c.env.DB, conta, c.req.param("id"));
+  if (!t || t.papel !== "autor") return fail(c, 404, "Texto não encontrado");
+  if (t.s.situacao !== "aprovado") return fail(c, 409, "O pagamento abre depois da aprovação");
+  const cob = cobrancaDe(t.s.extra);
+  if (!cob || cob.valor <= 0) return fail(c, 409, "A editora ainda não definiu o valor desta chamada");
+  if (!c.env.MP_ACCESS_TOKEN) return fail(c, 409, "Pagamento ainda não configurado pela editora");
+  const d = await body(c, PedidoInput);
+  if (d instanceof Response) return d;
+  const pedidos = c.env.DB.prepare("SELECT id, status FROM pedidos WHERE submissao_id = ?").bind(t.s.id);
+  const existentes = (await pedidos.all<{ id: string; status: string }>()).results;
+  if (existentes.some((p) => p.status === "pago")) return fail(c, 409, "Este texto já está pago");
+  // Valor sempre calculado aqui, pela chamada (nunca vem do navegador).
+  const valor = cob.valor + d.adicionais * cob.adicional;
+  const id = existentes[0]?.id ?? crypto.randomUUID();
+  const site = enderecoDoSite(c);
+  const itens = [{ title: `Publicação: ${t.s.titulo} — ${t.s.chamada}`.slice(0, 250), quantity: 1, unit_price: reais(cob.valor) }];
+  if (d.adicionais > 0) itens.push({ title: `Exemplares adicionais — ${t.s.chamada}`.slice(0, 250), quantity: d.adicionais, unit_price: reais(cob.adicional) });
+  const pref = await criarPreferencia(c.env.MP_ACCESS_TOKEN, {
+    itens,
+    pedido: id,
+    email: conta.email,
+    volta: `${site}/conta/textos/${t.s.id}?pagamento=retorno`,
+    aviso: `${site}/api/pagamentos/mercadopago`,
+    publico: /^https:\/\//.test(site) && !/^https:\/\/(localhost|127\.0\.0\.1)/.test(site),
+  });
+  if (!pref) return fail(c, 502, "Não foi possível abrir o pagamento. Tente de novo em instantes.");
+  await c.env.DB.prepare(
+    "INSERT INTO pedidos (id, submissao_id, conta_id, valor, adicionais, endereco, mp_preferencia, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET valor = excluded.valor, adicionais = excluded.adicionais, endereco = excluded.endereco, mp_preferencia = excluded.mp_preferencia, updated_at = excluded.updated_at",
+  )
+    .bind(id, t.s.id, conta.id, valor, d.adicionais, JSON.stringify(d.endereco), pref.id, now(), now())
+    .run();
+  return c.json({ ok: true, link: pref.link });
+});
+
+/** Confirma no Mercado Pago e marca o pedido como pago (aprovado, mesmo pedido, mesmo valor, em reais). */
+async function confirmarPagamento(c: Ctx, pagamentoId: string) {
+  if (!c.env.MP_ACCESS_TOKEN) return null;
+  const pg = await lerPagamento(c.env.MP_ACCESS_TOKEN, pagamentoId);
+  if (!pg || pg.status !== "approved" || pg.currency_id !== "BRL") return null;
+  const p = await c.env.DB.prepare("SELECT id, valor, status, submissao_id FROM pedidos WHERE id = ?").bind(pg.external_reference).first<{ id: string; valor: number; status: string; submissao_id: string }>();
+  if (!p || Math.round(pg.transaction_amount * 100) !== p.valor) return null;
+  if (p.status === "pago") return p;
+  const r = await c.env.DB.prepare("UPDATE pedidos SET status = 'pago', mp_pagamento = ?, pago_at = ?, updated_at = ? WHERE id = ? AND status != 'pago'").bind(pg.id, now(), now(), p.id).run();
+  if (r.meta.changes) {
+    // Avisos: autor (recibo) e editora (endereço para enviar os exemplares).
+    const info = await c.env.DB.prepare("SELECT s.titulo, k.email, k.nome, coalesce(i.title, '') AS chamada, pe.endereco, pe.adicionais FROM pedidos pe JOIN submissoes s ON s.id = pe.submissao_id JOIN contas k ON k.id = pe.conta_id LEFT JOIN items i ON i.id = s.item_id WHERE pe.id = ?")
+      .bind(p.id)
+      .first<{ titulo: string; email: string; nome: string; chamada: string; endereco: string; adicionais: number }>();
+    if (info) {
+      const e = JSON.parse(info.endereco) as z.infer<typeof EnderecoInput>;
+      const end = `${e.destinatario}\n${e.logradouro}, ${e.numero}${e.complemento ? ` — ${e.complemento}` : ""}\n${e.bairro} — ${e.cidade}/${e.uf} — CEP ${e.cep}\nTelefone: ${e.telefone}`;
+      await enviarEmail(c, info.email, "Pagamento confirmado", `Recebemos o pagamento de ${fmtReais(p.valor)} referente a "${info.titulo}" (chamada "${info.chamada}").\n\nOs exemplares serão enviados para:\n${end}\n\nObrigado!`);
+      const editora = dadosSmtp(c.env, (await lerConfig(c.env.DB)).email).para;
+      if (editora) await enviarEmail(c, editora, `Pagamento recebido: ${info.titulo}`, `${info.nome || info.email} pagou ${fmtReais(p.valor)} (chamada "${info.chamada}"; ${info.adicionais} exemplar(es) adicional(is)).\n\nEnviar para:\n${end}`);
+    }
+  }
+  return { ...p, status: "pago" };
+}
+
+app.post("/pagamentos/mercadopago", async (c) => {
+  const dataId = c.req.query("data.id") ?? "";
+  const ok = !!c.env.MP_WEBHOOK_SECRET && (await avisoAssinado(c.env.MP_WEBHOOK_SECRET, c.req.header("x-signature") ?? "", c.req.header("x-request-id") ?? "", dataId));
+  if (!ok) return fail(c, 401, "Assinatura inválida");
+  const tipo = c.req.query("type") ?? c.req.query("topic") ?? "";
+  // A confirmação de verdade é a consulta ao Mercado Pago (o aviso só diz "olhe o pagamento X").
+  if (tipo === "payment") await confirmarPagamento(c, dataId);
+  return c.json({ ok: true });
+});
+
+app.post("/conta/submissoes/:id/pedido/conferir", async (c) => {
+  const conta = await contaAtual(c);
+  if (!conta) return fail(c, 401, "Entre na sua conta");
+  const t = await textoDaConta(c.env.DB, conta, c.req.param("id"));
+  if (!t || t.papel !== "autor") return fail(c, 404, "Texto não encontrado");
+  const d = await body(c, z.object({ pagamento: z.string().min(1).max(100) }));
+  if (d instanceof Response) return d;
+  const p = await confirmarPagamento(c, d.pagamento);
+  return c.json({ status: p && p.submissao_id === t.s.id ? "pago" : "pendente" });
 });
 
 // ---------- assistente de instalação (só enquanto o site não tem administrador) ----------

@@ -5,7 +5,7 @@
 import { mkdtempSync, readdirSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { falsoFontsource, TEST_HASH } from "../../test/falsos";
+import { ASSINATURA_MP_FALSA, falsoFontsource, TOKEN_MP_FALSO, TEST_HASH } from "../../test/falsos";
 import { instalarGlobais, montarAmbiente } from "../ambiente";
 import { abrirBanco } from "../d1";
 
@@ -30,6 +30,8 @@ export const env = montarAmbiente({
     KEK: "A".repeat(43) + "=",
     GOOGLE_CLIENT_ID: "cliente-teste",
     GOOGLE_CLIENT_SECRET: "segredo-teste",
+    MP_ACCESS_TOKEN: TOKEN_MP_FALSO,
+    MP_WEBHOOK_SECRET: ASSINATURA_MP_FALSA,
     DB_VAZIO: abrirBanco(":memory:"),
     TEST_MIGRATIONS: [...ler("migrations"), ...ler("test/semente")],
     TEST_SO_MIGRACOES: ler("migrations"),

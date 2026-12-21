@@ -89,9 +89,9 @@ describe("envio de textos para chamadas", () => {
   });
 
   it("os e-mails dos organizadores não aparecem no site público", async () => {
-    const r = await api("/paginas/chamadas-teste");
-    expect(await r.text()).not.toContain("exemplo.com");
-    expect(await (await api("/paginas/chamadas-teste/aberta")).text()).not.toContain("exemplo.com");
+    const txt = await (await api("/paginas/chamadas-teste")).text();
+    expect(txt).toContain("Chamada aberta");
+    expect(txt).not.toContain("exemplo.com");
   });
 
   it("apagar a conta leva junto os textos e os arquivos", async () => {

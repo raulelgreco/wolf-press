@@ -79,6 +79,8 @@ export async function apagarConta(db: D1Database, media: R2Bucket, id: string) {
   const { results } = await db.prepare("SELECT v.arquivo FROM submissoes_versoes v JOIN submissoes s ON s.id = v.submissao_id WHERE s.conta_id = ?").bind(id).all<{ arquivo: string }>();
   if (results.length) await media.delete(results.map((r) => r.arquivo));
   await db.batch([
+    // Pedidos pagos ficam (registro fiscal da editora); os pendentes saem junto.
+    db.prepare("DELETE FROM pedidos WHERE conta_id = ? AND status != 'pago'").bind(id),
     db.prepare("DELETE FROM submissoes_notas WHERE versao_id IN (SELECT v.id FROM submissoes_versoes v JOIN submissoes s ON s.id = v.submissao_id WHERE s.conta_id = ?)").bind(id),
     db.prepare("DELETE FROM submissoes_versoes WHERE submissao_id IN (SELECT id FROM submissoes WHERE conta_id = ?)").bind(id),
     db.prepare("DELETE FROM submissoes WHERE conta_id = ?").bind(id),

@@ -11,4 +11,7 @@ interface Env {
   /** Entrar com o Google nas contas de autor (projeto do próprio site no Google Cloud). Sem os dois, só o link no e-mail. */
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;
+  /** Mercado Pago (pagamento dos autores aprovados nas chamadas): token de acesso e segredo da assinatura dos avisos. */
+  MP_ACCESS_TOKEN?: string;
+  MP_WEBHOOK_SECRET?: string;
 }

@@ -1,6 +1,6 @@
 import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-plugin";
 import { defineConfig } from "vitest/config";
-import { falsoFontsource, TEST_HASH } from "./test/falsos";
+import { ASSINATURA_MP_FALSA, falsoFontsource, TOKEN_MP_FALSO, TEST_HASH } from "./test/falsos";
 
 export default defineConfig(async () => ({
   plugins: [
@@ -17,6 +17,8 @@ export default defineConfig(async () => ({
           KEK: "A".repeat(43) + "=",
           GOOGLE_CLIENT_ID: "cliente-teste",
           GOOGLE_CLIENT_SECRET: "segredo-teste",
+          MP_ACCESS_TOKEN: TOKEN_MP_FALSO,
+          MP_WEBHOOK_SECRET: ASSINATURA_MP_FALSA,
           LOCAL_DEV: "0", // testes simulam o site no ar (cadeado, HSTS)
         },
         d1Databases: ["DB_VAZIO"],

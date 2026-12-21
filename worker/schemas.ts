@@ -77,6 +77,8 @@ export const ItemInput = z.object({
         .max(1000)
         .refine((v) => v.split(/[\s,;]+/).filter(Boolean).every((e) => z.email().safeParse(e).success), "Escreva e-mails separados por vírgula")
         .optional(),
+      // Chamadas: cobrança do autor aprovado, em centavos (valor da publicação com N exemplares + preço do adicional).
+      cobranca: z.strictObject({ valor: z.number().int().min(0).max(100_000_000), inclusos: z.number().int().min(0).max(1000), adicional: z.number().int().min(0).max(10_000_000) }).optional(),
       video: z.string().trim().max(300).refine((v) => v === "" || embedDoVideo(v) !== "", "Use um link do YouTube ou do Vimeo").optional(),
     })
     .default({}),
