@@ -127,12 +127,12 @@ O que é de um site só (um mascote desenhado, a arte de uma página, nomes pró
 
 Além da Cloudflare, o Wolf Press roda em qualquer hospedagem com **Node.js 22.13 ou mais novo** (o banco é o SQLite embutido no Node).
 
-1. No seu computador: `pnpm install && pnpm build && pnpm build:node`.
-2. Envie a pasta do projeto para a hospedagem (precisa de `build/`, `migrations/` e `package.json`; `node_modules` não é necessário).
-3. No cPanel, em **Setup Node.js App**: versão 22 ou mais nova, arquivo de partida `build/node/servidor.mjs`.
-4. Variáveis de ambiente: `SITE_URL` (ex.: `https://seusite.com.br`) e, para os avisos por e-mail, `SMTP_HOST` e `SMTP_USER`.
-5. Inicie o aplicativo. Na primeira partida ele cria a pasta `dados/` com o banco, as imagens, o `segredos.json` (permissão 600, com a chave que protege as chaves de IA) e o `CODIGO-DE-INSTALACAO.txt`. Senhas como `SMTP_PASS` vão no `segredos.json`, nunca no código.
-6. Abra o endereço do site: ele leva ao assistente `/instalar`. Use o código do arquivo `CODIGO-DE-INSTALACAO.txt`.
+1. Baixe o pacote `wolf-press-X.Y.Z-node.zip` da [página de versões](https://github.com/raulelgreco/wolf-press/releases) e descompacte na hospedagem (fica `servidor.js`, `versoes/` e o resto).
+2. No cPanel, em **Setup Node.js App**: versão 22.13 ou mais nova, arquivo de partida **`servidor.js`**.
+3. Variáveis de ambiente: `SITE_URL` (ex.: `https://seusite.com.br`) e, para os avisos por e-mail, `SMTP_HOST` e `SMTP_USER`.
+4. Inicie o aplicativo. Na primeira partida ele cria a pasta `dados/` com o banco, as imagens, o `segredos.json` (permissão 600, com a chave que protege as chaves de IA) e o `CODIGO-DE-INSTALACAO.txt`. Senhas como `SMTP_PASS` vão no `segredos.json`, nunca no código.
+5. Abra o endereço do site: ele leva ao assistente `/instalar`. Use o código do arquivo `CODIGO-DE-INSTALACAO.txt`.
+6. **Atualizar:** no painel, Ferramentas → Atualizações → **Atualizar agora**. O sistema confere a assinatura, copia o banco em `dados/copias/`, instala a versão nova em `versoes/` e religa; se ela não ligar, volta sozinho para a anterior. Fora do cPanel, rode o `servidor.js` com um gerenciador que religa o processo (pm2 ou systemd).
 
 Para testar no seu computador: `pnpm build && pnpm build:node && pnpm start` e abra `http://localhost:3000`.
 

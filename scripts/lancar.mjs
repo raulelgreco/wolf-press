@@ -39,7 +39,11 @@ const pasta = join("dist-versoes", versao);
 mkdirSync(pasta, { recursive: true });
 const listar = (d) => readdirSync(d).flatMap((f) => (statSync(join(d, f)).isDirectory() ? listar(join(d, f)) : [join(d, f)]));
 const todos = ["build", "migrations"].flatMap(listar).concat(["package.json", "README.md", "LICENSE"].filter(existsSync));
-const zipNode = montarZip(Object.fromEntries(arquivosDoPacoteNode(todos).map((f) => [f, readFileSync(f)])));
+const zipNode = montarZip({
+  ...Object.fromEntries(arquivosDoPacoteNode(versao, todos).map(([no, de]) => [no, readFileSync(de)])),
+  // Primeira instalação: o pacote já aponta para a própria versão.
+  "versoes/atual": new TextEncoder().encode(versao),
+});
 const zipCf = execFileSync("git", ["archive", "--format=zip", "HEAD"], { maxBuffer: 512 * 1024 * 1024 });
 const pacotes = {
   node: resumoDoPacote(`wolf-press-${versao}-node.zip`, zipNode),

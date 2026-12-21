@@ -71,5 +71,7 @@ describe("rota de atualizações do painel", () => {
     const r = await (await SELF.fetch(`${ORIGIN}/api/admin/atualizacoes`, { headers: { cookie } })).json();
     expect(r).toMatchObject({ instalada: "0.9.0", nova: null });
     expect(typeof (r as { erro?: string }).erro).toBe("string"); // sem chave publicada ainda / GitHub fora nos testes
+    const aplicar = await SELF.fetch(`${ORIGIN}/api/admin/atualizacoes/aplicar`, { method: "POST", headers: { cookie, origin: ORIGIN } });
+    expect(aplicar.status).toBe(409);
   });
 });

@@ -10,7 +10,8 @@
     "strict": true,
     "noUncheckedIndexedAccess": true,
     "skipLibCheck": true,
-    "noEmit": true
+    "noEmit": true,
+    "allowJs": true
   },
   "include": ["node", "test-node", "vitest.node.config.ts"],
   "exclude": ["node/servidor.ts", "node/testes"]

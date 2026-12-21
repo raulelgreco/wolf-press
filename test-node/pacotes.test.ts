@@ -10,8 +10,16 @@ describe("pacotes de versão", () => {
     const r = resumoDoPacote("wolf-press-1.0.0-node.zip", zip);
     expect(r).toEqual({ arquivo: "wolf-press-1.0.0-node.zip", tamanho: zip.byteLength, sha256: createHash("sha256").update(zip).digest("hex") });
   });
-  it("pacote Node leva build, migrações e package.json, e nunca dados nem segredos", () => {
-    const lista = arquivosDoPacoteNode(["build/client/index.html", "build/node/servidor.mjs", "migrations/0001_init.sql", "package.json", "dados/segredos.json", ".dev.vars", "node_modules/x/y.js", "README.md", "LICENSE"]);
-    expect(lista.sort()).toEqual(["LICENSE", "README.md", "build/client/index.html", "build/node/servidor.mjs", "migrations/0001_init.sql", "package.json"]);
+  it("pacote Node: servidor.js estável na raiz e a versão em versoes/X.Y.Z; nunca dados nem segredos", () => {
+    const mapa = arquivosDoPacoteNode("1.0.0", ["build/client/index.html", "build/node/servidor.mjs", "migrations/0001_init.sql", "package.json", "dados/segredos.json", ".dev.vars", "node_modules/x/y.js", "README.md", "LICENSE"]);
+    expect(Object.fromEntries(mapa)).toEqual({
+      "servidor.js": "node/partida.mjs",
+      "versoes/1.0.0/build/client/index.html": "build/client/index.html",
+      "versoes/1.0.0/build/node/servidor.mjs": "build/node/servidor.mjs",
+      "versoes/1.0.0/migrations/0001_init.sql": "migrations/0001_init.sql",
+      "versoes/1.0.0/package.json": "package.json",
+      "README.md": "README.md",
+      "LICENSE": "LICENSE",
+    });
   });
 });

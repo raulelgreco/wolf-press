@@ -457,7 +457,9 @@ const D = {
   versaoNova: q("Versão nova", "New version", "Nuova versione", "Versión nueva"),
   sistemaEmDia: q("O sistema está em dia.", "The system is up to date.", "Il sistema è aggiornato.", "El sistema está al día."),
   consultarDeNovo: q("Consultar de novo", "Check again", "Controlla di nuovo", "Consultar de nuevo"),
-  atualizarEmBreve: q("A instalação pelo painel chega na próxima etapa.", "Installing from the dashboard comes in the next step.", "L’installazione dal pannello arriva nel prossimo passo.", "La instalación desde el panel llega en el próximo paso."),
+  atualizarDica: q("Antes de trocar, o sistema confere a assinatura da versão e faz uma cópia do banco. Se a versão nova não ligar, volta sozinho para esta.", "Before switching, the system checks the version signature and backs up the database. If the new version does not start, it goes back to this one by itself.", "Prima di cambiare, il sistema verifica la firma della versione e copia il database. Se la nuova versione non parte, torna da solo a questa.", "Antes de cambiar, el sistema verifica la firma de la versión y copia la base de datos. Si la versión nueva no arranca, vuelve sola a esta."),
+  atualizarAgora: q("Atualizar agora", "Update now", "Aggiorna ora", "Actualizar ahora"),
+  atualizandoAgora: q("Atualizando… o site religa em instantes", "Updating… the site restarts in a moment", "Aggiornamento… il sito riparte tra poco", "Actualizando… el sitio se reinicia en un momento"),
   demoDica: q(
     "Carrega um site de exemplo para você ver o Wolf Press funcionando: matérias, notícias, portfólio, loja, perguntas frequentes, sobre e contato, com imagens, categorias e menus. Depois é só editar ou apagar o que quiser.",
     "Loads a sample site so you can see Wolf Press at work: stories, news, portfolio, shop, FAQ, about and contact, with images, categories and menus. Then edit or delete whatever you like.",

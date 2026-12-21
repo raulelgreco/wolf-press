@@ -23,6 +23,7 @@ import { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
 import worker from "../worker/index";
 import { instalarGlobais, montarAmbiente } from "./ambiente";
+import { aplicarPacote } from "./atualizar";
 import { abrirBanco, aplicarMigracoes } from "./d1";
 
 const raiz = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
@@ -61,7 +62,29 @@ const env = montarAmbiente({
   midia: join(dados, "midia"),
   cliente,
   vars: process.env,
-  extra: segredos,
+  extra: {
+    ...segredos,
+    // Atualização pelo painel: só quando o site roda pelo arquivo de partida (estrutura versoes/ + servidor.js).
+    ...(process.env.WOLF_RAIZ
+      ? {
+          ATUALIZAR: async (versao: string, pacote: { arquivo: string; tamanho: number; sha256: string }) => {
+            await aplicarPacote({
+              raiz: process.env.WOLF_RAIZ!,
+              db,
+              versao,
+              pacote,
+              baixar: async () => {
+                const r = await fetch(`https://github.com/raulelgreco/wolf-press/releases/download/v${versao}/${pacote.arquivo}`);
+                if (!r.ok) throw new Error(`Não foi possível baixar o pacote (${r.status})`);
+                return new Uint8Array(await r.arrayBuffer());
+              },
+            });
+            // Sai logo depois de responder: o gerenciador (Passenger, pm2, systemd) religa já na versão nova.
+            setTimeout(() => process.exit(0), 1500).unref();
+          },
+        }
+      : {}),
+  },
 }) as unknown as Env;
 
 const erro = (e: unknown) => console.error("Erro em tarefa de fundo:", e);
@@ -121,9 +144,11 @@ const servidor = createServer(async (req, res) => {
   }
 });
 const porta = Number(process.env.PORT) || 3000;
-servidor.listen(porta, () =>
-  console.log(`Wolf Press no ar na porta ${porta} (dados em ${dados}).`),
-);
+servidor.listen(porta, () => {
+  console.log(`Wolf Press no ar na porta ${porta} (dados em ${dados}).`);
+  // Avisa o arquivo de partida (servidor.js) que esta versão ligou; sem ele, nada acontece.
+  (globalThis as { __wolfPressLigado?: () => void }).__wolfPressLigado?.();
+});
 
 // A cada 10 minutos, como o agendamento da Cloudflare: traduções pendentes e limpeza.
 const agendar = () =>

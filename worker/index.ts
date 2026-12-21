@@ -432,6 +432,24 @@ app.get("/admin/atualizacoes", async (c) => {
   return c.json(await consultarAtualizacao(() => fetch(ENDERECO_VERSAO), CHAVES_PUBLICAS, VERSAO_INSTALADA));
 });
 
+app.post("/admin/atualizacoes/aplicar", async (c) => {
+  if (!CHAVES_PUBLICAS.length) return fail(c, 409, "Este sistema ainda não tem a chave das versões.");
+  const r = await consultarAtualizacao(() => fetch(ENDERECO_VERSAO), CHAVES_PUBLICAS, VERSAO_INSTALADA);
+  if (!r.nova) return fail(c, 409, r.erro ?? "Não há versão nova para instalar.");
+  const pacote = r.nova.pacotes.node;
+  if (!c.env.ATUALIZAR || !pacote) return fail(c, 409, "Nesta hospedagem a atualização pelo painel ainda não está disponível.");
+  const registrar = (resultado: string) =>
+    c.env.DB.prepare("INSERT INTO atualizacoes (de, para, quando, resultado) VALUES (?, ?, ?, ?)").bind(VERSAO_INSTALADA, r.nova!.versao, now(), resultado).run();
+  try {
+    await c.env.ATUALIZAR(r.nova.versao, pacote);
+  } catch (e) {
+    await registrar(`falhou: ${(e as Error).message}`.slice(0, 300));
+    return fail(c, 502, `A atualização não foi feita: ${(e as Error).message}`);
+  }
+  await registrar("aplicada");
+  return c.json({ ok: true, versao: r.nova.versao });
+});
+
 // Trocar a senha: confere a atual; a sessão de quem trocou continua e as outras saem.
 app.put("/admin/senha", async (c) => {
   const data = await body(c, z.object({ atual: z.string().min(1).max(200), nova: z.string().min(12, "A senha nova precisa de 12 caracteres ou mais").max(200) }));

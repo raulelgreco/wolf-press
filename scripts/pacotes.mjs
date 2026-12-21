@@ -8,6 +8,15 @@ export const montarZip = (arquivos) => zipSync(arquivos, { level: 6 });
 /** Nome, tamanho e SHA-256 do pacote, como vão no versao.json. */
 export const resumoDoPacote = (arquivo, bytes) => ({ arquivo, tamanho: bytes.byteLength, sha256: createHash("sha256").update(bytes).digest("hex") });
 
-/** O que entra no pacote Node: o site montado, o servidor, as mudanças de banco e o básico. Nunca dados/segredos. */
-export const arquivosDoPacoteNode = (todos) =>
-  todos.filter((f) => /^(build\/client\/|build\/node\/|migrations\/[^/]+\.sql$)/.test(f) || ["package.json", "README.md", "LICENSE"].includes(f));
+/**
+ * Pacote Node: [caminho no zip, arquivo de origem]. Na raiz, o servidor.js estável (node/partida.mjs) e o básico;
+ * a versão em versoes/X.Y.Z (site montado, servidor, mudanças de banco, package.json). Nunca dados nem segredos.
+ */
+export function arquivosDoPacoteNode(versao, todos) {
+  const daVersao = todos.filter((f) => /^(build\/client\/|build\/node\/|migrations\/[^/]+\.sql$)/.test(f) || f === "package.json");
+  return [
+    ["servidor.js", "node/partida.mjs"],
+    ...daVersao.map((f) => [`versoes/${versao}/${f}`, f]),
+    ...["README.md", "LICENSE"].filter((f) => todos.includes(f)).map((f) => [f, f]),
+  ];
+}
