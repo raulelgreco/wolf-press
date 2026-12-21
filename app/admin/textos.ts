@@ -451,6 +451,13 @@ const D = {
   // ---------- lixeira ----------
   lixeira: q("Lixeira", "Trash", "Cestino", "Papelera"),
   demonstracao: q("Demonstração", "Demo content", "Contenuto dimostrativo", "Demostración"),
+  atualizacoes: q("Atualizações", "Updates", "Aggiornamenti", "Actualizaciones"),
+  consultandoVersoes: q("Consultando as versões…", "Checking versions…", "Controllo delle versioni…", "Consultando las versiones…"),
+  versaoInstalada: q("Versão instalada", "Installed version", "Versione installata", "Versión instalada"),
+  versaoNova: q("Versão nova", "New version", "Nuova versione", "Versión nueva"),
+  sistemaEmDia: q("O sistema está em dia.", "The system is up to date.", "Il sistema è aggiornato.", "El sistema está al día."),
+  consultarDeNovo: q("Consultar de novo", "Check again", "Controlla di nuovo", "Consultar de nuevo"),
+  atualizarEmBreve: q("A instalação pelo painel chega na próxima etapa.", "Installing from the dashboard comes in the next step.", "L’installazione dal pannello arriva nel prossimo passo.", "La instalación desde el panel llega en el próximo paso."),
   demoDica: q(
     "Carrega um site de exemplo para você ver o Wolf Press funcionando: matérias, notícias, portfólio, loja, perguntas frequentes, sobre e contato, com imagens, categorias e menus. Depois é só editar ou apagar o que quiser.",
     "Loads a sample site so you can see Wolf Press at work: stories, news, portfolio, shop, FAQ, about and contact, with images, categories and menus. Then edit or delete whatever you like.",

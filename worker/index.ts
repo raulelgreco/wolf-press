@@ -8,6 +8,8 @@ import { detectImage, MAX_IMAGE_BYTES } from "./image";
 import { hashPassword, verifyPassword } from "./password";
 import { entrar, usuarioDaSessao } from "./usuarios";
 import { InstalarInput, instalacaoPendente, instalar } from "./instalar";
+import { CHAVES_PUBLICAS, consultarAtualizacao, ENDERECO_VERSAO } from "./versoes";
+import { version as VERSAO_INSTALADA } from "../package.json";
 import { seal, importKek } from "./aead";
 import { PROVIDERS, testConnection, type AiProvider } from "./ai";
 import { aplicar, invalidar, pendentes, rodarPendentes, traduzirTudo, type Kind as TKind } from "./traducao";
@@ -423,6 +425,12 @@ app.post("/auth/logout-all", async (c) => {
 const requireAdmin: MiddlewareHandler<AppEnv> = async (c, next) =>
   (await hasSession(c)) ? next() : fail(c, 401, "Entre no painel para continuar");
 app.use("/admin/*", requireAdmin);
+
+// Atualizações: versão instalada e, se houver, a nova (só com assinatura conferida).
+app.get("/admin/atualizacoes", async (c) => {
+  if (!CHAVES_PUBLICAS.length) return c.json({ instalada: VERSAO_INSTALADA, nova: null, erro: "Este sistema ainda não tem a chave das versões." });
+  return c.json(await consultarAtualizacao(() => fetch(ENDERECO_VERSAO), CHAVES_PUBLICAS, VERSAO_INSTALADA));
+});
 
 // Trocar a senha: confere a atual; a sessão de quem trocou continua e as outras saem.
 app.put("/admin/senha", async (c) => {

@@ -48,3 +48,30 @@ export function compararVersoes(a: string, b: string): number {
   for (let i = 0; i < 3; i++) if (pa[i] !== pb[i]) return (pa[i] ?? 0) - (pb[i] ?? 0);
   return 0;
 }
+
+/** Onde fica o versao.json da última versão publicada (endereço de download: não usa a API do GitHub, que limita). */
+export const ENDERECO_VERSAO = "https://github.com/raulelgreco/wolf-press/releases/latest/download/versao.json";
+
+export type Consulta = { instalada: string; nova: DadosVersao | null; erro?: string };
+
+/** Procura versão nova: só conta se a assinatura conferir e se for mais nova que a instalada. */
+export async function consultarAtualizacao(
+  buscar: () => Promise<Response>,
+  chaves: string[],
+  instalada: string,
+): Promise<Consulta> {
+  let v: VersaoAssinada;
+  try {
+    const r = await buscar();
+    if (!r.ok) throw new Error(String(r.status));
+    v = (await r.json()) as VersaoAssinada;
+  } catch {
+    return { instalada, nova: null, erro: "Não foi possível consultar as versões agora. Tente mais tarde." };
+  }
+  try {
+    const d = await verificarVersao(v, chaves);
+    return { instalada, nova: compararVersoes(d.versao, instalada) > 0 ? d : null };
+  } catch (e) {
+    return { instalada, nova: null, erro: (e as Error).message };
+  }
+}

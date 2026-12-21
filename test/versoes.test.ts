@@ -42,3 +42,34 @@ describe("versões assinadas", () => {
     expect(compararVersoes("0.9.0", "1.0.0")).toBeLessThan(0);
   });
 });
+
+describe("consulta de versão nova", () => {
+  it("mostra a nova só se for mais nova e a assinatura conferir; erro claro se o GitHub não responder", async () => {
+    const { consultarAtualizacao } = await import("../worker/versoes");
+    const k = await chave();
+    const v = await assinar(k.privada, DADOS); // 1.2.0
+    const responde = (corpo: unknown, status = 200) => async () => new Response(JSON.stringify(corpo), { status });
+    expect(await consultarAtualizacao(responde(v), [k.publica], "1.1.0")).toEqual({ instalada: "1.1.0", nova: DADOS });
+    expect(await consultarAtualizacao(responde(v), [k.publica], "1.2.0")).toEqual({ instalada: "1.2.0", nova: null });
+    expect(await consultarAtualizacao(responde(v), [k.publica], "2.0.0")).toEqual({ instalada: "2.0.0", nova: null });
+    expect(await consultarAtualizacao(responde(v), [(await chave()).publica], "1.0.0")).toMatchObject({ nova: null, erro: expect.stringMatching(/assinatura/) });
+    expect(await consultarAtualizacao(responde({}, 404), [k.publica], "1.0.0")).toMatchObject({ nova: null, erro: expect.stringMatching(/consultar/) });
+  });
+});
+
+describe("rota de atualizações do painel", () => {
+  it("exige login e mostra a versão instalada", async () => {
+    const { SELF } = await import("cloudflare:test");
+    const ORIGIN = "https://site.test";
+    expect((await SELF.fetch(`${ORIGIN}/api/admin/atualizacoes`)).status).toBe(401);
+    const login = await SELF.fetch(`${ORIGIN}/api/auth/login`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: ORIGIN, "cf-connecting-ip": "7.7.7.7" },
+      body: JSON.stringify({ email: "admin@teste.dev", password: "senha-de-teste-123" }),
+    });
+    const cookie = (login.headers.get("set-cookie") ?? "").split(";")[0]!;
+    const r = await (await SELF.fetch(`${ORIGIN}/api/admin/atualizacoes`, { headers: { cookie } })).json();
+    expect(r).toMatchObject({ instalada: "0.9.0", nova: null });
+    expect(typeof (r as { erro?: string }).erro).toBe("string"); // sem chave publicada ainda / GitHub fora nos testes
+  });
+});
