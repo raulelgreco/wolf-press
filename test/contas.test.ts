@@ -32,7 +32,7 @@ describe("contas de autor", () => {
     const linha = await env.DB.prepare("SELECT token_hash, email, destino, expires_at FROM contas_links WHERE email = 'autora@exemplo.com'").first<Record<string, string>>();
     expect(linha?.token_hash).toMatch(/^[0-9a-f]{64}$/);
     expect(linha?.destino).toBe("/chamadas/x");
-    const minutos = (Date.parse(linha!.expires_at) - Date.now()) / 60_000;
+    const minutos = (Date.parse(linha?.expires_at ?? "") - Date.now()) / 60_000;
     expect(minutos).toBeGreaterThan(14);
     expect(minutos).toBeLessThanOrEqual(15);
 

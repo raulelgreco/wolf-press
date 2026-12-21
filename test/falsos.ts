@@ -10,7 +10,7 @@ const META = (id: string, family: string) => ({
   subsets: ["latin"],
   variants: { "400": { normal: { latin: variante(id, "latin-400-normal.woff2") } }, "700": { normal: { latin: variante(id, "latin-700-normal.woff2") } } },
 });
-export function falsoFontsource(req: Request): Response {
+export function falsoFontsource(req: Request): Response | Promise<Response> {
   const u = new URL(req.url);
   const json = (d: unknown) => new Response(JSON.stringify(d), { headers: { "content-type": "application/json" } });
   if (u.host === "api.fontsource.org" && u.pathname === "/v1/fonts")
