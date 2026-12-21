@@ -1,7 +1,7 @@
 import { SELF } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
-import { resumir, separar } from "../worker/seo";
+import { resumir, robots, separar } from "../worker/seo";
 
 const ORIGIN = "https://site.test";
 const BASE = env.SITE_URL; // o do wrangler.jsonc de cada instalação
@@ -542,5 +542,12 @@ describe("páginas criadas (B4)", () => {
     expect(await (await SELF.fetch(`${ORIGIN}/en/categorias/filosofia`)).text()).toMatch(/<title data-seo>Philosophy \|/);
     for (const p of ["/categorias/culinaria", "/nada-aqui", "/palestras/um-item", "/projetos/nao-existe", "/pt/sobre"]) expect((await SELF.fetch(`${ORIGIN}${p}`)).status, p).toBe(404);
     expect((await SELF.fetch(`${ORIGIN}/sobre`)).status).toBe(200);
+  });
+});
+
+describe("site escondido dos buscadores (ESCONDER_DOS_BUSCADORES)", () => {
+  it("robots.txt bloqueia tudo quando escondido", async () => {
+    expect(await robots("https://x.test", true).text()).toBe("User-agent: *\nDisallow: /\n");
+    expect(await robots("https://x.test").text()).toContain("Allow: /");
   });
 });

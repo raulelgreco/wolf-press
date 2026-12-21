@@ -359,7 +359,7 @@ export async function sitemap(env: Env, base: string) {
   );
 }
 
-export const robots = (base: string) =>
-  new Response(`User-agent: *\nAllow: /\nAllow: /api/media/\nDisallow: /admin\nDisallow: /api/\n\nSitemap: ${base}/sitemap.xml\n`, {
+export const robots = (base: string, escondido = false) =>
+  new Response(escondido ? "User-agent: *\nDisallow: /\n" : `User-agent: *\nAllow: /\nAllow: /api/media/\nDisallow: /admin\nDisallow: /api/\n\nSitemap: ${base}/sitemap.xml\n`, {
     headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "public, max-age=86400" },
   });

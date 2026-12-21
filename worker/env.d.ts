@@ -13,5 +13,7 @@ interface Env {
   GOOGLE_CLIENT_SECRET?: string;
   /** Mercado Pago (pagamento dos autores aprovados nas chamadas): token de acesso e segredo da assinatura dos avisos. */
   MP_ACCESS_TOKEN?: string;
+  /** Qualquer valor: o site inteiro fica fora dos buscadores (robots.txt e x-robots-tag). Para site em teste. */
+  ESCONDER_DOS_BUSCADORES?: string;
   MP_WEBHOOK_SECRET?: string;
 }

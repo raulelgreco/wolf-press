@@ -1961,9 +1961,9 @@ export default {
       await bancoEmDia(env.DB);
     } catch (e) {
       console.error(e);
-      return comSeguranca(new Response("O site está terminando uma atualização. Tente de novo em instantes.", { status: 503, headers: { "retry-after": "30", "content-type": "text/plain; charset=utf-8" } }), url, local);
+      return comSeguranca(new Response("O site está terminando uma atualização. Tente de novo em instantes.", { status: 503, headers: { "retry-after": "30", "content-type": "text/plain; charset=utf-8" } }), url, local, !!env.ESCONDER_DOS_BUSCADORES);
     }
-    return comSeguranca(await rotear(req, env, ctx, url), url, local);
+    return comSeguranca(await rotear(req, env, ctx, url), url, local, !!env.ESCONDER_DOS_BUSCADORES);
   },
   // A cada 10 minutos: traduz o que ficou pendente (chave nova, falha passageira, limite do provedor).
   async scheduled(_e: ScheduledController, env: Env, ctx: ExecutionContext) {
@@ -1990,7 +1990,7 @@ async function rotear(req: Request, env: Env, ctx: ExecutionContext, url: URL): 
     if (url.pathname.startsWith("/api/")) return app.fetch(req, env, ctx);
     const base = env.SITE_URL || url.origin;
     if (url.pathname === "/sitemap.xml") return sitemap(env, base);
-    if (url.pathname === "/robots.txt") return robots(base);
+    if (url.pathname === "/robots.txt") return robots(base, !!env.ESCONDER_DOS_BUSCADORES);
     // Endereço que mudou (página renomeada ou /artigos → /publicacoes): leva ao novo, no mesmo idioma.
     if (!url.pathname.startsWith("/assets/") && url.pathname !== "/") {
       const [, prefixo = "", resto] = url.pathname.replace(/\/+$/, "").match(/^(\/(?:en|it|es))?(\/.*)$/) ?? [];
@@ -2020,7 +2020,7 @@ async function rotear(req: Request, env: Env, ctx: ExecutionContext, url: URL): 
  * Cabeçalhos de segurança em toda resposta: cadeado obrigatório (HSTS), sem abrir o site dentro de outro (clickjacking),
  * sem adivinhar tipo de arquivo, e painel/API fora dos buscadores. A página HTML já vem com a CSP (worker/seo.ts).
  */
-function comSeguranca(res: Response, url: URL, local: boolean) {
+function comSeguranca(res: Response, url: URL, local: boolean, escondido = false) {
   const r = new Response(res.body, res);
   const h = r.headers;
   if (!local) h.set("strict-transport-security", "max-age=31536000");
@@ -2030,6 +2030,7 @@ function comSeguranca(res: Response, url: URL, local: boolean) {
   h.set("permissions-policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=()");
   h.set("cross-origin-opener-policy", "same-origin");
   if (!h.has("content-security-policy")) h.set("content-security-policy", "default-src 'none'; frame-ancestors 'none'");
-  if (url.pathname.startsWith("/api/") || url.pathname === "/admin" || url.pathname.startsWith("/admin/")) h.set("x-robots-tag", "noindex, nofollow");
+  // Site ainda em teste (ESCONDER_DOS_BUSCADORES): nada dele entra nos buscadores.
+  if (escondido || url.pathname.startsWith("/api/") || url.pathname === "/admin" || url.pathname.startsWith("/admin/")) h.set("x-robots-tag", "noindex, nofollow");
   return r;
 }
