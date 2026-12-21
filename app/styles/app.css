@@ -1150,6 +1150,9 @@
 .faixa-revisao-concluir {
   margin-left: auto;
   align-self: center;
+  padding: 0.5rem 1rem;
+  font-size: 0.85rem;
+  white-space: nowrap;
 }
 .faixa-revisao-concluir:disabled {
   opacity: 0.5;

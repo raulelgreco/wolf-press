@@ -153,7 +153,8 @@ export default function TextoEnviado({ loaderData: { texto: t } }: Route.Compone
   useLayoutEffect(() => {
     const el = artigo.current;
     const mg = margem.current;
-    if (!el || !mg || !window.matchMedia("(min-width: 64rem)").matches) return setTops({});
+    // Sem margem (sem notas ou tela estreita): balões na ordem, sem posição; só muda o estado se precisar (senão o efeito roda sem fim).
+    if (!el || !mg || !window.matchMedia("(min-width: 64rem)").matches) return setTops((v) => (Object.keys(v).length ? {} : v));
     const base = mg.getBoundingClientRect().top;
     const novo: Record<string, number> = {};
     let livre = 0;
