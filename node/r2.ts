@@ -41,9 +41,11 @@ export class PastaDeArquivos {
       arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
     };
   }
-  async delete(chave: string) {
-    const p = this.caminho(chave);
-    await rm(p, { force: true });
-    await rm(`${p}.tipo`, { force: true });
+  async delete(chaves: string | string[]) {
+    for (const chave of Array.isArray(chaves) ? chaves : [chaves]) {
+      const p = this.caminho(chave);
+      await rm(p, { force: true });
+      await rm(`${p}.tipo`, { force: true });
+    }
   }
 }

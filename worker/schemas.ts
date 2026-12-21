@@ -70,6 +70,13 @@ export const ItemInput = z.object({
       categoria: text(60).optional(),
       destaque: z.boolean().optional(),
       obrigatorio: z.boolean().optional(),
+      // Chamadas: e-mails dos organizadores (nunca vão para o site público; ver itemPublico em worker/index.ts).
+      organizadores: z
+        .string()
+        .trim()
+        .max(1000)
+        .refine((v) => v.split(/[\s,;]+/).filter(Boolean).every((e) => z.email().safeParse(e).success), "Escreva e-mails separados por vírgula")
+        .optional(),
       video: z.string().trim().max(300).refine((v) => v === "" || embedDoVideo(v) !== "", "Use um link do YouTube ou do Vimeo").optional(),
     })
     .default({}),

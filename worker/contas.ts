@@ -74,10 +74,37 @@ export async function contaDaSessao(db: D1Database, codigo: string | undefined):
 
 export const encerrarSessao = async (db: D1Database, codigo: string) => db.prepare("DELETE FROM contas_sessoes WHERE token_hash = ?").bind(await sha256(codigo)).run();
 
-/** Apaga a conta e tudo dela (LGPD). Quando houver envios de capítulos, eles entram aqui também. */
-export async function apagarConta(db: D1Database, id: string) {
-  await db.batch([db.prepare("DELETE FROM contas_sessoes WHERE conta_id = ?").bind(id), db.prepare("DELETE FROM contas WHERE id = ?").bind(id)]);
+/** Apaga a conta e tudo dela (LGPD): sessões, textos enviados, versões e os arquivos no depósito. */
+export async function apagarConta(db: D1Database, media: R2Bucket, id: string) {
+  const { results } = await db.prepare("SELECT v.arquivo FROM submissoes_versoes v JOIN submissoes s ON s.id = v.submissao_id WHERE s.conta_id = ?").bind(id).all<{ arquivo: string }>();
+  if (results.length) await media.delete(results.map((r) => r.arquivo));
+  await db.batch([
+    db.prepare("DELETE FROM submissoes_versoes WHERE submissao_id IN (SELECT id FROM submissoes WHERE conta_id = ?)").bind(id),
+    db.prepare("DELETE FROM submissoes WHERE conta_id = ?").bind(id),
+    db.prepare("DELETE FROM contas_sessoes WHERE conta_id = ?").bind(id),
+    db.prepare("DELETE FROM contas WHERE id = ?").bind(id),
+  ]);
 }
+
+// ---------- chamadas ----------
+/** E-mails dos organizadores escritos pela editora no item da chamada. */
+export const organizadoresDe = (extra: string) => {
+  try {
+    const o = (JSON.parse(extra || "{}") as { organizadores?: string }).organizadores ?? "";
+    return o.split(/[\s,;]+/).map(emailLimpo).filter((e) => e.includes("@"));
+  } catch {
+    return [];
+  }
+};
+const hojeNoBrasil = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date());
+/** Aberta até o fim do dia do prazo (horário de Brasília); sem prazo, aberta. */
+export const chamadaAberta = (prazo: string) => !/^\d{4}-\d{2}-\d{2}/.test(prazo) || hojeNoBrasil() <= prazo.slice(0, 10);
+export type Chamada = { id: string; title: string; date: string; extra: string; slug: string; pagina: string };
+export const lerChamada = (db: D1Database, id: string) =>
+  db
+    .prepare("SELECT i.id, i.title, i.date, i.extra, i.slug, p.slug AS pagina FROM items i JOIN paginas p ON p.id = i.pagina_id WHERE i.id = ? AND p.tipo = 'chamadas' AND i.published = 1")
+    .bind(id)
+    .first<Chamada>();
 
 // ---------- Google (OpenID Connect, código + PKCE) ----------
 export const urlDoGoogle = (o: { clientId: string; volta: string; state: string; desafio: string }) =>

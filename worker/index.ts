@@ -27,7 +27,8 @@ import { amostraDaFonte, catalogo, ErroFonte, fontesInstaladas, instalarFonte } 
 import { abrirZip, ErroTema, fontesParaTema, lerZipTema, MAX_ZIP, resolverFontes, zipDoTema, type TemaJson } from "./temas";
 import { temaDoWordPress, type Relatorio } from "./wordpress";
 import { sessaoValida, SESSION, sha256 } from "./sessao";
-import { apagarConta, contaDaSessao, contaDoEmail, COOKIE_CONTA, COOKIE_OAUTH, criarSessao, destinoSeguro, DIAS_SESSAO, encerrarSessao, idaAoGoogle, pedirLink, urlDoGoogle, usarLink, voltaDoGoogle } from "./contas";
+import { docxParaHtml, ehDocx } from "./docx";
+import { apagarConta, chamadaAberta, lerChamada, organizadoresDe, type Conta, contaDaSessao, contaDoEmail, COOKIE_CONTA, COOKIE_OAUTH, criarSessao, destinoSeguro, DIAS_SESSAO, encerrarSessao, idaAoGoogle, pedirLink, urlDoGoogle, usarLink, voltaDoGoogle } from "./contas";
 import { carregarDemo, siteVazio } from "./demo";
 
 type AppEnv = { Bindings: Env };
@@ -110,6 +111,12 @@ const post = (r: PostRow) => ({
 });
 type ItemRow = Omit<z.infer<typeof ItemInput>, "published" | "seo" | "extra"> & { id: string; kind: Kind; pagina_id: string | null; published: number; seo: string; extra: string };
 const item = (r: ItemRow) => ({ ...r, published: r.published === 1, seo: lerSeo(r.seo), extra: JSON.parse(r.extra || "{}") as z.infer<typeof ItemInput>["extra"] });
+/** Item para o site público: sem os e-mails dos organizadores das chamadas. */
+const itemPublico = (r: ItemRow) => {
+  const i = item(r);
+  delete i.extra.organizadores;
+  return i;
+};
 
 async function page(db: D1Database, key: PageKey) {
   const r = await db.prepare("SELECT data FROM pages WHERE key = ?").bind(key).first<{ data: string }>();
@@ -126,7 +133,7 @@ app.use(async (c, next) => {
 
 // Corpo grande demais só serve para gastar o servidor: 1 MB para dados, 5 MB para imagem (conferido no envio).
 app.use(async (c, next) => {
-  if (["GET", "HEAD", "OPTIONS"].includes(c.req.method) || c.req.path === "/api/admin/media" || c.req.path === "/api/admin/temas") return next();
+  if (["GET", "HEAD", "OPTIONS"].includes(c.req.method) || c.req.path === "/api/admin/media" || c.req.path === "/api/conta/submissoes" || c.req.path === "/api/admin/temas") return next();
   const tam = c.req.header("content-length");
   // Envio "em pedaços" (sem tamanho declarado) não passa: navegadores sempre declaram.
   if (c.req.raw.body && tam === undefined) return fail(c, 413, "Envio sem tamanho declarado");
@@ -257,7 +264,7 @@ app.get("/items/:kind", async (c) => {
   )
     .bind(kind)
     .all<ItemRow>();
-  return c.json((await aplicar(c.env.DB, "item", c.req.query("lang"), results, (r) => r.id)).map(item));
+  return c.json((await aplicar(c.env.DB, "item", c.req.query("lang"), results, (r) => r.id)).map(itemPublico));
 });
 
 // Arquivos das fontes do Google instaladas pelo painel (cópia no R2; o nome é conferido antes de buscar).
@@ -374,7 +381,8 @@ app.post("/formularios/:slug", async (c) => {
 });
 
 // ---------- contas de autor (chamadas para publicação; ligar em config "contas") ----------
-const contasLigadas = async (c: Ctx) => (await lerConfig(c.env.DB)).contas.ativo;
+/** Ligadas quando a editora liga na configuração ou quando o site tem uma página de chamadas. */
+const contasLigadas = async (c: Ctx) => (await lerConfig(c.env.DB)).contas.ativo || !!(await c.env.DB.prepare("SELECT 1 FROM paginas WHERE tipo = 'chamadas' LIMIT 1").first());
 const temGoogle = (c: Ctx) => !!(c.env.GOOGLE_CLIENT_ID && c.env.GOOGLE_CLIENT_SECRET);
 const contaAtual = (c: Ctx) => contaDaSessao(c.env.DB, getCookie(c, COOKIE_CONTA));
 async function abrirSessaoConta(c: Ctx, contaId: string) {
@@ -459,9 +467,129 @@ app.put("/conta/perfil", async (c) => {
 app.post("/conta/apagar", async (c) => {
   const conta = await contaAtual(c);
   if (!conta) return fail(c, 401, "Entre na sua conta");
-  await apagarConta(c.env.DB, conta.id);
+  await apagarConta(c.env.DB, c.env.MEDIA, conta.id);
   deleteCookie(c, COOKIE_CONTA, { path: "/", secure: true });
   return c.json({ ok: true });
+});
+
+// ---------- envio de textos para chamadas (autores) e leitura (organizadores) ----------
+const MAX_WORD = 10_000_000;
+const MIME_DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+const SubmissaoInput = z.object({
+  item: z.string().min(1).max(64),
+  titulo: z.string().trim().min(1, "Escreva o título").max(300),
+  resumo: z.string().trim().min(1, "Escreva o resumo").max(5000),
+  coautores: z.string().trim().max(500).default(""),
+});
+
+app.post("/conta/submissoes", async (c) => {
+  if (!(await contasLigadas(c))) return fail(c, 404, "Contas desligadas");
+  const conta = await contaAtual(c);
+  if (!conta) return fail(c, 401, "Entre na sua conta para enviar");
+  const tam = Number(c.req.header("content-length") ?? NaN);
+  if (!(tam <= MAX_WORD + 100_000)) return fail(c, 413, "Arquivo acima de 10 MB");
+  if (await limited(c, "submissao", 10, 60 * 60_000)) return fail(c, 429, "Muitos envios seguidos. Espere uma hora.");
+  const f = await c.req.formData().catch(() => null);
+  if (!f) return fail(c, 400, "Envio inválido");
+  const d = SubmissaoInput.safeParse({ item: f.get("item"), titulo: f.get("titulo"), resumo: f.get("resumo"), coautores: f.get("coautores") ?? "" });
+  if (!d.success) return fail(c, 400, d.error.issues[0]?.message ?? "Dados inválidos");
+  const arq = f.get("arquivo");
+  if (!(arq instanceof File) || arq.size === 0) return fail(c, 400, "Anexe o texto em Word (.docx)");
+  if (arq.size > MAX_WORD) return fail(c, 413, "Arquivo acima de 10 MB");
+  const chamada = await lerChamada(c.env.DB, d.data.item);
+  if (!chamada) return fail(c, 404, "Chamada não encontrada");
+  if (!chamadaAberta(chamada.date)) return fail(c, 400, "As inscrições desta chamada estão encerradas");
+  const bytes = new Uint8Array(await arq.arrayBuffer());
+  if (!ehDocx(bytes)) return fail(c, 415, "Envie o texto em Word (.docx)");
+  let html: string;
+  try {
+    html = docxParaHtml(bytes);
+  } catch {
+    return fail(c, 415, "Não foi possível ler este arquivo Word");
+  }
+  const id = crypto.randomUUID();
+  const chave = `submissoes/${id}/1.docx`;
+  const nome = (arq.name || "texto.docx").replace(/[^\p{L}\p{N} ._()-]/gu, "").slice(-120) || "texto.docx";
+  await c.env.MEDIA.put(chave, bytes, { httpMetadata: { contentType: MIME_DOCX } });
+  await c.env.DB.batch([
+    c.env.DB.prepare("INSERT INTO submissoes (id, item_id, conta_id, titulo, resumo, coautores, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").bind(id, chamada.id, conta.id, d.data.titulo, d.data.resumo, d.data.coautores, now(), now()),
+    c.env.DB.prepare("INSERT INTO submissoes_versoes (id, submissao_id, numero, arquivo, nome, bytes, html, created_at) VALUES (?, ?, 1, ?, ?, ?, ?, ?)").bind(crypto.randomUUID(), id, chave, nome, bytes.byteLength, html, now()),
+  ]);
+  // Aviso aos organizadores da chamada (sem organizadores, vai para o e-mail de avisos da editora).
+  const para = organizadoresDe(chamada.extra);
+  const destinos = para.length ? para : [dadosSmtp(c.env, (await lerConfig(c.env.DB)).email).para].filter(Boolean);
+  const texto = `Chegou um texto novo na chamada "${chamada.title}".\n\nTítulo: ${d.data.titulo}\nAutor(a): ${conta.nome || conta.email}${d.data.coautores ? `\nCoautores: ${d.data.coautores}` : ""}\n\nPara ler e avaliar, entre em ${enderecoDoSite(c)}/conta`;
+  for (const e of destinos) await enviarEmail(c, e, `Novo texto: ${d.data.titulo}`, texto);
+  return c.json({ ok: true, id });
+});
+
+app.get("/conta/submissoes", async (c) => {
+  const conta = await contaAtual(c);
+  if (!conta) return fail(c, 401, "Entre na sua conta");
+  const { results } = await c.env.DB.prepare(
+    "SELECT s.id, s.titulo, s.situacao, s.created_at AS enviado, s.updated_at AS atualizado, coalesce(i.title, '') AS chamada FROM submissoes s LEFT JOIN items i ON i.id = s.item_id WHERE s.conta_id = ? ORDER BY s.created_at DESC",
+  )
+    .bind(conta.id)
+    .all();
+  return c.json(results);
+});
+
+/** Chamadas que esta conta organiza (o e-mail dela está na chamada). */
+async function chamadasDoOrganizador(db: D1Database, conta: Conta) {
+  const { results } = await db
+    .prepare("SELECT i.id, i.title, i.date, i.extra FROM items i JOIN paginas p ON p.id = i.pagina_id WHERE p.tipo = 'chamadas' AND instr(lower(i.extra), ?) > 0")
+    .bind(conta.email)
+    .all<{ id: string; title: string; date: string; extra: string }>();
+  return results.filter((r) => organizadoresDe(r.extra).includes(conta.email));
+}
+
+app.get("/conta/organizacao", async (c) => {
+  const conta = await contaAtual(c);
+  if (!conta) return fail(c, 401, "Entre na sua conta");
+  const chamadas = await chamadasDoOrganizador(c.env.DB, conta);
+  const out = [];
+  for (const ch of chamadas) {
+    const { results } = await c.env.DB.prepare(
+      "SELECT s.id, s.titulo, s.situacao, s.created_at AS enviado, k.nome AS autor, k.email FROM submissoes s JOIN contas k ON k.id = s.conta_id WHERE s.item_id = ? ORDER BY s.created_at",
+    )
+      .bind(ch.id)
+      .all();
+    out.push({ id: ch.id, titulo: ch.title, prazo: ch.date, submissoes: results });
+  }
+  return c.json(out);
+});
+
+/** Texto que a conta pode ver: o próprio (autor) ou de uma chamada que organiza (organizador). */
+async function textoDaConta(db: D1Database, conta: Conta, id: string) {
+  const s = await db
+    .prepare("SELECT s.*, k.nome AS autor, k.email, coalesce(i.title, '') AS chamada, coalesce(i.extra, '{}') AS extra FROM submissoes s JOIN contas k ON k.id = s.conta_id LEFT JOIN items i ON i.id = s.item_id WHERE s.id = ?")
+    .bind(id)
+    .first<{ id: string; conta_id: string; titulo: string; resumo: string; coautores: string; situacao: string; autor: string; email: string; chamada: string; extra: string; created_at: string }>();
+  if (!s) return null;
+  const papel = organizadoresDe(s.extra).includes(conta.email) ? "organizador" : s.conta_id === conta.id ? "autor" : null;
+  if (!papel) return null;
+  const v = await db.prepare("SELECT numero, arquivo, nome, html, created_at FROM submissoes_versoes WHERE submissao_id = ? ORDER BY numero DESC LIMIT 1").bind(id).first<{ numero: number; arquivo: string; nome: string; html: string; created_at: string }>();
+  return { s, v, papel };
+}
+
+app.get("/conta/submissoes/:id", async (c) => {
+  const conta = await contaAtual(c);
+  if (!conta) return fail(c, 401, "Entre na sua conta");
+  const t = await textoDaConta(c.env.DB, conta, c.req.param("id"));
+  if (!t) return fail(c, 404, "Texto não encontrado");
+  const { s, v, papel } = t;
+  return c.json({ id: s.id, titulo: s.titulo, resumo: s.resumo, coautores: s.coautores, situacao: s.situacao, chamada: s.chamada, autor: s.autor, email: s.email, enviado: s.created_at, versao: v?.numero ?? 0, html: v?.html ?? "", papel });
+});
+
+app.get("/conta/submissoes/:id/arquivo", async (c) => {
+  const conta = await contaAtual(c);
+  if (!conta) return fail(c, 401, "Entre na sua conta");
+  const t = await textoDaConta(c.env.DB, conta, c.req.param("id"));
+  const obj = t?.v && (await c.env.MEDIA.get(t.v.arquivo));
+  if (!t || !obj) return fail(c, 404, "Texto não encontrado");
+  return new Response(obj.body, {
+    headers: { "content-type": MIME_DOCX, "content-disposition": `attachment; filename*=UTF-8''${encodeURIComponent(t.v!.nome)}`, "cache-control": "private, no-store", "x-content-type-options": "nosniff" },
+  });
 });
 
 // ---------- assistente de instalação (só enquanto o site não tem administrador) ----------
@@ -937,7 +1065,7 @@ app.get("/paginas/:slug", async (c) => {
         ),
       )
     : {};
-  return c.json({ pagina: await paginaTraduzida(db, lang, r), itens: (await aplicar(db, "item", lang, results, (x) => x.id)).map(item), arquivos });
+  return c.json({ pagina: await paginaTraduzida(db, lang, r), itens: (await aplicar(db, "item", lang, results, (x) => x.id)).map(itemPublico), arquivos });
 });
 app.get("/paginas/:slug/:item", async (c) => {
   const db = c.env.DB;
@@ -951,7 +1079,7 @@ app.get("/paginas/:slug/:item", async (c) => {
   if (!it) return fail(c, 404, "Item não encontrado");
   const lang = c.req.query("lang");
   const [t] = await aplicar(db, "item", lang, [it], (x) => x.id);
-  return c.json({ pagina: await paginaTraduzida(db, lang, r), item: item(t!) });
+  return c.json({ pagina: await paginaTraduzida(db, lang, r), item: itemPublico(t!) });
 });
 
 /** Destino de um endereço antigo: exato ou pelo primeiro trecho (/antigo/item → /novo/item). */

@@ -147,6 +147,12 @@ function EditorItemPagina({ pagina, inicial, onFim }: { pagina: Pagina; inicial:
           <input className="campo" maxLength={40} value={e_.extra.preco ?? ""} onChange={(ev) => setExtra({ preco: ev.target.value })} />
         </Campo>
       );
+    if (c === "organizadores")
+      return (
+        <Campo key={c} label={rotulo} erro={campos["extra.organizadores"]} dica="Separe por vírgula. Cada organizador entra com esse e-mail na área de contas do site. Não aparece no site.">
+          <textarea className="campo" rows={2} maxLength={1000} value={e_.extra.organizadores ?? ""} onChange={(ev) => setExtra({ organizadores: ev.target.value })} />
+        </Campo>
+      );
     if (c === "categoria")
       return (
         <Campo key={c} label={rotulo} erro={campos["extra.categoria"]}>
