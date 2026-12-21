@@ -8,10 +8,11 @@ import { detectImage, MAX_IMAGE_BYTES } from "./image";
 import { hashPassword, verifyPassword } from "./password";
 import { entrar, usuarioDaSessao } from "./usuarios";
 import { InstalarInput, instalacaoPendente, instalar } from "./instalar";
-import { CHAVES_PUBLICAS, consultarAtualizacao, ENDERECO_VERSAO } from "./versoes";
+import { CHAVES_PUBLICAS, compararVersoes, consultarAtualizacao, ENDERECO_VERSAO } from "./versoes";
 import { bancoEmDia } from "./migracoes";
-import { version as VERSAO_INSTALADA } from "../package.json";
-import { seal, importKek } from "./aead";
+import { atualizarPeloGitHub, clienteGitHub, voltarNoGitHub } from "./github";
+import { VERSAO_INSTALADA } from "./versao";
+import { importKek, open, seal } from "./aead";
 import { PROVIDERS, testConnection, type AiProvider } from "./ai";
 import { aplicar, invalidar, pendentes, rodarPendentes, traduzirTudo, type Kind as TKind } from "./traducao";
 import { resumirETraduzir, resumosPendentes } from "./resumo";
@@ -430,28 +431,105 @@ const requireAdmin: MiddlewareHandler<AppEnv> = async (c, next) =>
   (await hasSession(c)) ? next() : fail(c, 401, "Entre no painel para continuar");
 app.use("/admin/*", requireAdmin);
 
-// Atualizações: versão instalada e, se houver, a nova (só com assinatura conferida).
+// Atualizações: versão instalada e, se houver, a nova (só com assinatura conferida). Node troca a versão no próprio
+// servidor (env.ATUALIZAR); Cloudflare grava a versão na cópia do site no GitHub e a publicação automática publica.
+type GitHubGuardado = { repo: string; sealed: string; last4: string };
+const lerGitHub = async (db: D1Database) => {
+  const r = await db.prepare("SELECT data FROM config WHERE key = 'github'").first<{ data: string }>();
+  return r ? (JSON.parse(r.data) as GitHubGuardado) : null;
+};
+const gravarChave = (db: D1Database, key: string, data: unknown) =>
+  db.prepare("INSERT INTO config (key, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at")
+    .bind(key, JSON.stringify(data), now()).run();
+async function apiDoGitHub(env: Env) {
+  const g = await lerGitHub(env.DB);
+  if (!g) return null;
+  const chave = new TextDecoder().decode(await open(await importKek(env.KEK), g.sealed, "github"));
+  return { repo: g.repo, gh: clienteGitHub(chave) };
+}
+const historico = async (db: D1Database) =>
+  (await db.prepare("SELECT de, para, quando, resultado FROM atualizacoes ORDER BY id DESC LIMIT 10").all()).results;
+
 app.get("/admin/atualizacoes", async (c) => {
-  if (!CHAVES_PUBLICAS.length) return c.json({ instalada: VERSAO_INSTALADA, nova: null, erro: "Este sistema ainda não tem a chave das versões." });
-  return c.json(await consultarAtualizacao(() => fetch(ENDERECO_VERSAO), CHAVES_PUBLICAS, VERSAO_INSTALADA));
+  const g = await lerGitHub(c.env.DB);
+  const extra = { modo: c.env.ATUALIZAR ? "node" : "github", github: g && { repo: g.repo, last4: g.last4 }, historico: await historico(c.env.DB) };
+  if (!CHAVES_PUBLICAS.length) return c.json({ instalada: VERSAO_INSTALADA, nova: null, erro: "Este sistema ainda não tem a chave das versões.", ...extra });
+  const r = await consultarAtualizacao(() => fetch(ENDERECO_VERSAO), CHAVES_PUBLICAS, VERSAO_INSTALADA);
+  await gravarChave(c.env.DB, "versao_nova", { versao: r.nova?.versao ?? null, quando: now() });
+  return c.json({ ...r, ...extra });
+});
+
+// Número no menu e aviso no Início: só o que a última consulta (painel ou a cada 12 h) guardou, sem sair do site.
+app.get("/admin/atualizacoes/aviso", async (c) => {
+  const r = await c.env.DB.prepare("SELECT data FROM config WHERE key = 'versao_nova'").first<{ data: string }>();
+  const v = r ? (JSON.parse(r.data) as { versao: string | null }).versao : null;
+  return c.json({ nova: v && compararVersoes(v, VERSAO_INSTALADA) > 0 ? v : null });
+});
+
+// Cópia do site no GitHub + chave que só enxerga essa cópia (guardada cifrada com a KEK, como as chaves de IA).
+app.put("/admin/atualizacoes/github", async (c) => {
+  const d = await body(c, z.object({ repo: z.string().regex(/^[\w.-]{1,100}\/[\w.-]{1,100}$/, "Escreva no formato dono/nome"), chave: z.string().trim().min(20).max(300) }));
+  if (d instanceof Response) return d;
+  try {
+    const r = (await clienteGitHub(d.chave)("GET", `/repos/${d.repo}`)) as { permissions?: { push?: boolean } };
+    if (!r.permissions?.push) return fail(c, 400, "Essa chave não pode gravar nessa cópia. Dê a ela a permissão Contents: Read and write.");
+  } catch (e) {
+    return fail(c, 400, `O GitHub não aceitou: ${(e as Error).message}`);
+  }
+  const sealed = await seal(await importKek(c.env.KEK), new TextEncoder().encode(d.chave), "github");
+  await gravarChave(c.env.DB, "github", { repo: d.repo, sealed, last4: d.chave.slice(-4) });
+  return c.json({ ok: true });
+});
+app.delete("/admin/atualizacoes/github", async (c) => {
+  await c.env.DB.prepare("DELETE FROM config WHERE key = 'github'").run();
+  return c.json({ ok: true });
 });
 
 app.post("/admin/atualizacoes/aplicar", async (c) => {
   if (!CHAVES_PUBLICAS.length) return fail(c, 409, "Este sistema ainda não tem a chave das versões.");
+  const registrar = (para: string, resultado: string, volta: string | null = null) =>
+    c.env.DB.prepare("INSERT INTO atualizacoes (de, para, quando, resultado, volta) VALUES (?, ?, ?, ?, ?)").bind(VERSAO_INSTALADA, para, now(), resultado, volta).run();
+  if (!c.env.ATUALIZAR) {
+    const api = await apiDoGitHub(c.env);
+    if (!api) return fail(c, 409, "Ligue primeiro a cópia do site no GitHub.");
+    try {
+      const r = await atualizarPeloGitHub({ ...api, baixar: (u) => fetch(u), chaves: CHAVES_PUBLICAS, instalada: VERSAO_INSTALADA });
+      await registrar(r.versao, "enviada ao GitHub", r.anterior);
+      return c.json({ ok: true, versao: r.versao, mantidos: r.mantidos });
+    } catch (e) {
+      await registrar("?", `falhou: ${(e as Error).message}`.slice(0, 300));
+      return fail(c, 502, `A atualização não foi feita: ${(e as Error).message}`);
+    }
+  }
   const r = await consultarAtualizacao(() => fetch(ENDERECO_VERSAO), CHAVES_PUBLICAS, VERSAO_INSTALADA);
   if (!r.nova) return fail(c, 409, r.erro ?? "Não há versão nova para instalar.");
   const pacote = r.nova.pacotes.node;
-  if (!c.env.ATUALIZAR || !pacote) return fail(c, 409, "Nesta hospedagem a atualização pelo painel ainda não está disponível.");
-  const registrar = (resultado: string) =>
-    c.env.DB.prepare("INSERT INTO atualizacoes (de, para, quando, resultado) VALUES (?, ?, ?, ?)").bind(VERSAO_INSTALADA, r.nova!.versao, now(), resultado).run();
+  if (!pacote) return fail(c, 409, "Esta versão não traz o pacote para esta hospedagem.");
   try {
     await c.env.ATUALIZAR(r.nova.versao, pacote);
   } catch (e) {
-    await registrar(`falhou: ${(e as Error).message}`.slice(0, 300));
+    await registrar(r.nova.versao, `falhou: ${(e as Error).message}`.slice(0, 300));
     return fail(c, 502, `A atualização não foi feita: ${(e as Error).message}`);
   }
-  await registrar("aplicada");
+  await registrar(r.nova.versao, "aplicada");
   return c.json({ ok: true, versao: r.nova.versao });
+});
+
+// Voltar (Cloudflare): commit novo na cópia com os arquivos de antes da última atualização; a Cloudflare publica.
+app.post("/admin/atualizacoes/voltar", async (c) => {
+  const ultima = await c.env.DB.prepare("SELECT id, de, volta FROM atualizacoes WHERE volta IS NOT NULL ORDER BY id DESC LIMIT 1").first<{ id: number; de: string; volta: string }>();
+  const api = ultima && (await apiDoGitHub(c.env));
+  if (!ultima || !api) return fail(c, 409, "Não há atualização pelo GitHub para desfazer.");
+  try {
+    await voltarNoGitHub(api.gh, api.repo, ultima.volta, `Voltar para a versão ${ultima.de}`);
+  } catch (e) {
+    return fail(c, 502, `Não foi possível voltar: ${(e as Error).message}`);
+  }
+  await c.env.DB.batch([
+    c.env.DB.prepare("UPDATE atualizacoes SET volta = NULL WHERE id = ?").bind(ultima.id),
+    c.env.DB.prepare("INSERT INTO atualizacoes (de, para, quando, resultado) VALUES (?, ?, ?, 'voltou')").bind(VERSAO_INSTALADA, ultima.de, now()),
+  ]);
+  return c.json({ ok: true, versao: ultima.de });
 });
 
 // Trocar a senha: confere a atual; a sessão de quem trocou continua e as outras saem.
@@ -1342,6 +1420,15 @@ app.onError((err, c) => {
   return c.json({ erro: "Erro interno. Tente de novo." }, 500);
 });
 
+/** A cada 12 h guarda se há versão nova (para o aviso no Início e o número no menu). */
+async function consultaPeriodica(env: Env) {
+  if (!CHAVES_PUBLICAS.length) return;
+  const r = await env.DB.prepare("SELECT updated_at FROM config WHERE key = 'versao_nova'").first<{ updated_at: string }>();
+  if (r && r.updated_at > ago(12 * 60 * 60_000)) return;
+  const c = await consultarAtualizacao(() => fetch(ENDERECO_VERSAO), CHAVES_PUBLICAS, VERSAO_INSTALADA);
+  if (!c.erro) await gravarChave(env.DB, "versao_nova", { versao: c.nova?.versao ?? null, quando: now() });
+}
+
 export default {
   async fetch(req, env, ctx) {
     const url = new URL(req.url);
@@ -1362,6 +1449,7 @@ export default {
   // A cada 10 minutos: traduz o que ficou pendente (chave nova, falha passageira, limite do provedor).
   async scheduled(_e: ScheduledController, env: Env, ctx: ExecutionContext) {
     await bancoEmDia(env.DB);
+    ctx.waitUntil(consultaPeriodica(env));
     ctx.waitUntil(resumosPendentes(env, 5).then(() => rodarPendentes(env, 9)));
     // Lixeira guarda por 30 dias; tentativas de login/contato e sessões vencidas não precisam ficar.
     ctx.waitUntil(

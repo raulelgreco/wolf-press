@@ -1,0 +1,173 @@
+/**
+ * Atualização na Cloudflare pela cópia do site no GitHub: o painel grava a versão nova do núcleo na cópia
+ * (um commit no main) e a publicação automática da Cloudflare publica. Personalização do site nunca é sobrescrita.
+ */
+import { unzipSync } from "fflate";
+import { consultarAtualizacao, ENDERECO_VERSAO, verificarVersao, type VersaoAssinada } from "./versoes";
+
+/** SHA-1 de blob do git ("blob <tamanho>\0" + conteúdo), para comparar com a árvore do repositório. */
+export async function blobSha(bytes: Uint8Array): Promise<string> {
+  const cab = new TextEncoder().encode(`blob ${bytes.byteLength}\0`);
+  const tudo = new Uint8Array(cab.byteLength + bytes.byteLength);
+  tudo.set(cab);
+  tudo.set(bytes, cab.byteLength);
+  const h = new Uint8Array(await crypto.subtle.digest("SHA-1", tudo as BufferSource));
+  return [...h].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/** Sempre do site: nunca escritos nem apagados pela atualização. */
+const DO_SITE = (c: string) => c === "wrangler.jsonc" || c.startsWith("extensoes/") || c.startsWith(".dev.vars") || c === ".dev.vars";
+/** Sem a versão-base para comparar (primeira atualização), estes costumam ser personalizados: não tocar. */
+const SEM_BASE = new Set(["package.json", "README.md", "public/favicon.svg"]);
+
+export type Plano = { mudar: string[]; apagar: string[]; mantidos: string[] };
+
+/**
+ * Tudo por SHA de blob (sem abrir o pacote): repo = main da cópia; novo = lista assinada da versão nova;
+ * base = lista assinada da versão instalada (ou null). Arquivo que o site mudou em relação à base é personalização:
+ * fica como está e vai para "mantidos".
+ */
+export function planejarAtualizacao(o: { repo: Map<string, string>; novo: Record<string, string>; base: Record<string, string> | null }): Plano {
+  const plano: Plano = { mudar: [], apagar: [], mantidos: [] };
+  for (const [caminho, sha] of Object.entries(o.novo)) {
+    if (DO_SITE(caminho)) continue;
+    const noRepo = o.repo.get(caminho);
+    if (noRepo === sha) continue;
+    if (!o.base) {
+      if (!SEM_BASE.has(caminho)) plano.mudar.push(caminho);
+      else if (noRepo) plano.mantidos.push(caminho);
+    } else if (noRepo === o.base[caminho]) plano.mudar.push(caminho);
+    else plano.mantidos.push(caminho);
+  }
+  if (o.base)
+    for (const [caminho, sha] of Object.entries(o.base)) {
+      if (caminho in o.novo || DO_SITE(caminho)) continue;
+      const noRepo = o.repo.get(caminho);
+      if (noRepo === undefined) continue;
+      if (noRepo === sha) plano.apagar.push(caminho);
+      else plano.mantidos.push(caminho);
+    }
+  return plano;
+}
+
+/** Chamada à API do GitHub: (método, caminho, corpo) → JSON. Injetável nos testes. */
+export type ApiGitHub = (metodo: string, caminho: string, corpo?: unknown) => Promise<any>;
+
+/** Cliente real: chave limitada à cópia do site; nenhum dado pessoal sai além do necessário para a API. */
+export function clienteGitHub(chave: string): ApiGitHub {
+  return async (metodo, caminho, corpo) => {
+    const r = await fetch(`https://api.github.com${caminho}`, {
+      method: metodo,
+      headers: {
+        authorization: `Bearer ${chave}`,
+        accept: "application/vnd.github+json",
+        "x-github-api-version": "2022-11-28",
+        "user-agent": "wolf-press",
+        ...(corpo ? { "content-type": "application/json" } : {}),
+      },
+      body: corpo ? JSON.stringify(corpo) : undefined,
+    });
+    const dados = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(`GitHub respondeu ${r.status}${(dados as { message?: string }).message ? `: ${(dados as { message: string }).message}` : ""}`);
+    return dados;
+  };
+}
+
+const arvoreDoCommit = async (gh: ApiGitHub, repo: string, commit: string) => (await gh("GET", `/repos/${repo}/git/commits/${commit}`)).tree.sha as string;
+const headDoMain = async (gh: ApiGitHub, repo: string) => (await gh("GET", `/repos/${repo}/git/ref/heads/main`)).object.sha as string;
+
+/** Commit atual do main e a árvore (caminho → SHA do blob) só com arquivos. */
+export async function lerRepositorio(gh: ApiGitHub, repo: string) {
+  const commit = await headDoMain(gh, repo);
+  const t = await gh("GET", `/repos/${repo}/git/trees/${await arvoreDoCommit(gh, repo, commit)}?recursive=1`);
+  if (t.truncated) throw new Error("O repositório é grande demais para ler de uma vez");
+  const arvore = new Map<string, string>((t.tree as { path: string; type: string; sha: string }[]).filter((e) => e.type === "blob").map((e) => [e.path, e.sha]));
+  return { commit, arvore };
+}
+
+const comoTexto = (b: Uint8Array) => {
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(b);
+  } catch {
+    return null;
+  }
+};
+
+async function commitar(gh: ApiGitHub, repo: string, lido: string, entradas: unknown[] | null, arvoreFinal: string | null, mensagem: string) {
+  const atual = await headDoMain(gh, repo);
+  if (atual !== lido) throw new Error("A cópia no GitHub mudou durante a atualização; tente de novo");
+  const tree = arvoreFinal ?? (await gh("POST", `/repos/${repo}/git/trees`, { base_tree: await arvoreDoCommit(gh, repo, atual), tree: entradas })).sha;
+  const novo = (await gh("POST", `/repos/${repo}/git/commits`, { message: mensagem, tree, parents: [atual] })).sha as string;
+  await gh("PATCH", `/repos/${repo}/git/refs/heads/main`, { sha: novo, force: false });
+  return { anterior: atual, novo };
+}
+
+/** Grava num commit no main (texto direto na árvore; binário como blob; apagar = sha null). */
+export async function gravarNoGitHub(gh: ApiGitHub, repo: string, lido: string, mudar: Record<string, Uint8Array>, apagar: string[], mensagem: string) {
+  if (!Object.keys(mudar).length && !apagar.length) return { anterior: lido, novo: lido };
+  if ((await headDoMain(gh, repo)) !== lido) throw new Error("A cópia no GitHub mudou durante a atualização; tente de novo");
+  const entradas: unknown[] = [];
+  for (const [caminho, bytes] of Object.entries(mudar)) {
+    const texto = comoTexto(bytes);
+    if (texto !== null) entradas.push({ path: caminho, mode: "100644", type: "blob", content: texto });
+    else {
+      let bin = "";
+      for (const b of bytes) bin += String.fromCharCode(b);
+      const { sha } = await gh("POST", `/repos/${repo}/git/blobs`, { content: btoa(bin), encoding: "base64" });
+      entradas.push({ path: caminho, mode: "100644", type: "blob", sha });
+    }
+  }
+  for (const caminho of apagar) entradas.push({ path: caminho, mode: "100644", type: "blob", sha: null });
+  return commitar(gh, repo, lido, entradas, null, mensagem);
+}
+
+/** Voltar: commit novo no main com a árvore de um commit anterior (o histórico fica inteiro). */
+export async function voltarNoGitHub(gh: ApiGitHub, repo: string, commitAlvo: string, mensagem: string) {
+  const arvore = await arvoreDoCommit(gh, repo, commitAlvo);
+  return commitar(gh, repo, await headDoMain(gh, repo), null, arvore, mensagem);
+}
+
+const VERSOES = "https://github.com/raulelgreco/wolf-press/releases/download";
+const sha256 = async (b: Uint8Array) =>
+  [...new Uint8Array(await crypto.subtle.digest("SHA-256", b as BufferSource))].map((x) => x.toString(16).padStart(2, "0")).join("");
+
+/** Lista assinada de arquivos da versão instalada, para saber o que o site personalizou; sem ela, null. */
+async function listaDaInstalada(baixar: (url: string) => Promise<Response>, chaves: string[], instalada: string) {
+  try {
+    const r = await baixar(`${VERSOES}/v${instalada}/versao.json`);
+    if (!r.ok) return null;
+    const d = await verificarVersao((await r.json()) as VersaoAssinada, chaves);
+    return d.versao === instalada ? (d.pacotes.cloudflare?.arquivos ?? null) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Atualização completa: versão nova assinada → plano por SHA → baixa o pacote (tamanho e SHA-256 conferidos) e abre
+ * só os arquivos que mudam (cada um conferido com a lista assinada) → um commit no main da cópia do site.
+ */
+export async function atualizarPeloGitHub(o: { gh: ApiGitHub; repo: string; baixar: (url: string) => Promise<Response>; chaves: string[]; instalada: string }) {
+  const c = await consultarAtualizacao(() => o.baixar(ENDERECO_VERSAO), o.chaves, o.instalada);
+  if (!c.nova) throw new Error(c.erro ?? "Não há versão nova para instalar.");
+  const pacote = c.nova.pacotes.cloudflare;
+  if (!pacote?.arquivos) throw new Error("Esta versão não traz o pacote para a Cloudflare.");
+  const base = await listaDaInstalada(o.baixar, o.chaves, o.instalada);
+  const lido = await lerRepositorio(o.gh, o.repo);
+  const plano = planejarAtualizacao({ repo: lido.arvore, novo: pacote.arquivos, base });
+  const mudar: Record<string, Uint8Array> = {};
+  if (plano.mudar.length) {
+    const r = await o.baixar(`${VERSOES}/v${c.nova.versao}/${pacote.arquivo}`);
+    const zip = new Uint8Array(await r.arrayBuffer());
+    if (!r.ok || zip.byteLength !== pacote.tamanho || (await sha256(zip)) !== pacote.sha256) throw new Error("O pacote baixado não confere com a versão assinada");
+    const querer = new Set(plano.mudar);
+    const abertos = unzipSync(zip, { filter: (f) => querer.has(f.name) });
+    for (const caminho of plano.mudar) {
+      const b = abertos[caminho];
+      if (!b || (await blobSha(b)) !== pacote.arquivos[caminho]) throw new Error(`O arquivo ${caminho} do pacote não confere`);
+      mudar[caminho] = b;
+    }
+  }
+  const g = await gravarNoGitHub(o.gh, o.repo, lido.commit, mudar, plano.apagar, `Wolf Press ${c.nova.versao}`);
+  return { versao: c.nova.versao, ...g, mantidos: plano.mantidos };
+}

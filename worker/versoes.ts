@@ -16,7 +16,8 @@ export const DadosVersao = z.object({
   versao: z.string().regex(/^\d+\.\d+\.\d+$/),
   data: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   notas: z.string().max(20_000),
-  pacotes: z.object({ node: Pacote.optional(), cloudflare: Pacote.optional() }),
+  // Cloudflare: lista { caminho: SHA de blob do git } para a atualização pela cópia no GitHub.
+  pacotes: z.object({ node: Pacote.optional(), cloudflare: Pacote.extend({ arquivos: z.record(z.string().max(300), z.string().regex(/^[0-9a-f]{40}$/)).optional() }).optional() }),
 });
 export type DadosVersao = z.infer<typeof DadosVersao>;
 

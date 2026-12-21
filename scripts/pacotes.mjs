@@ -20,3 +20,17 @@ export function arquivosDoPacoteNode(versao, todos) {
     ...["README.md", "LICENSE"].filter((f) => todos.includes(f)).map((f) => [f, f]),
   ];
 }
+
+const shaBlob = (b) => createHash("sha1").update(`blob ${b.byteLength}\0`).update(b).digest("hex");
+
+/**
+ * Pacote Cloudflare = código-fonte da versão (git archive) com o package.json já na versão nova, mais a lista
+ * { caminho: SHA de blob do git } que vai assinada no versao.json: o site compara só a lista e abre do zip apenas
+ * os arquivos que mudaram (cabe no limite de processamento do plano grátis).
+ */
+export function pacoteCloudflare(fonte, versao) {
+  const pkg = JSON.parse(new TextDecoder().decode(fonte["package.json"]));
+  pkg.version = versao;
+  const arquivosZip = { ...fonte, "package.json": new TextEncoder().encode(JSON.stringify(pkg, null, 2) + "\n") };
+  return { zip: montarZip(arquivosZip), arquivos: Object.fromEntries(Object.entries(arquivosZip).map(([c, b]) => [c, shaBlob(b)])) };
+}

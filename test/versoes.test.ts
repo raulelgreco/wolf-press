@@ -75,3 +75,24 @@ describe("rota de atualizações do painel", () => {
     expect(aplicar.status).toBe(409);
   });
 });
+
+describe("atualização pela cópia no GitHub — rotas", () => {
+  it("valida a cópia, mostra o modo e o histórico, e não volta sem atualização anterior", async () => {
+    const { SELF } = await import("cloudflare:test");
+    const ORIGIN = "https://site.test";
+    const login = await SELF.fetch(`${ORIGIN}/api/auth/login`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: ORIGIN, "cf-connecting-ip": "7.7.7.8" },
+      body: JSON.stringify({ email: "admin@teste.dev", password: "senha-de-teste-123" }),
+    });
+    const cookie = (login.headers.get("set-cookie") ?? "").split(";")[0]!;
+    const h = { cookie, origin: ORIGIN, "content-type": "application/json" };
+    const ruim = await SELF.fetch(`${ORIGIN}/api/admin/atualizacoes/github`, { method: "PUT", headers: h, body: JSON.stringify({ repo: "não é repo", chave: "x" }) });
+    expect(ruim.status).toBe(400);
+    const r = await (await SELF.fetch(`${ORIGIN}/api/admin/atualizacoes`, { headers: { cookie } })).json<any>();
+    expect(r).toMatchObject({ modo: "github", github: null, historico: [] });
+    expect((await SELF.fetch(`${ORIGIN}/api/admin/atualizacoes/voltar`, { method: "POST", headers: h })).status).toBe(409);
+    expect(await (await SELF.fetch(`${ORIGIN}/api/admin/atualizacoes/aviso`, { headers: { cookie } })).json()).toEqual({ nova: null });
+    expect((await SELF.fetch(`${ORIGIN}/api/admin/atualizacoes/github`, { method: "DELETE", headers: h })).status).toBe(200);
+  });
+});

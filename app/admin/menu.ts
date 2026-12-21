@@ -6,7 +6,7 @@ export type TelaId = "painel" | "materias" | "midia" | "paginas" | "itens" | "me
 export type Rota = { tela: TelaId; sub?: string; id?: string; item?: string };
 
 type Chave = { [K in keyof Textos]: Textos[K] extends string ? K : never }[keyof Textos];
-export type ItemMenu = { id: TelaId; icone: string; rotulo: Chave; subs?: { sub?: string; rotulo: Chave }[]; bolha?: "naoLidas" };
+export type ItemMenu = { id: TelaId; icone: string; rotulo: Chave; subs?: { sub?: string; rotulo: Chave }[]; bolha?: "naoLidas" | "atualizacao" };
 
 export const MENU: ItemMenu[] = [
   { id: "painel", icone: "casa", rotulo: "painel", subs: [{ rotulo: "inicio" }, { sub: "estatisticas", rotulo: "estatisticas" }] },
@@ -15,7 +15,7 @@ export const MENU: ItemMenu[] = [
   { id: "paginas", icone: "paragrafo", rotulo: "paginas", subs: [{ rotulo: "todasPaginas" }, { sub: "nova", rotulo: "novaPagina" }] },
   { id: "mensagens", icone: "envelope", rotulo: "mensagens", bolha: "naoLidas" },
   { id: "aparencia", icone: "pincel", rotulo: "aparencia", subs: [{ sub: "temas", rotulo: "temas" }, { sub: "personalizar", rotulo: "personalizar" }, { sub: "menus", rotulo: "menus" }, { sub: "rodape", rotulo: "rodape" }] },
-  { id: "ferramentas", icone: "ferramenta", rotulo: "ferramentas", subs: [{ sub: "lixeira", rotulo: "lixeira" }, { sub: "demonstracao", rotulo: "demonstracao" }, { sub: "atualizacoes", rotulo: "atualizacoes" }] },
+  { id: "ferramentas", icone: "ferramenta", rotulo: "ferramentas", bolha: "atualizacao", subs: [{ sub: "lixeira", rotulo: "lixeira" }, { sub: "demonstracao", rotulo: "demonstracao" }, { sub: "atualizacoes", rotulo: "atualizacoes" }] },
   { id: "usuarios", icone: "pessoa", rotulo: "usuarios", subs: [{ sub: "perfil", rotulo: "seuPerfil" }, { sub: "autores", rotulo: "autores" }] },
   {
     id: "configuracoes",

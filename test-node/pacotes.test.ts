@@ -23,3 +23,17 @@ describe("pacotes de versão", () => {
     });
   });
 });
+
+describe("pacote Cloudflare", () => {
+  it("lista de arquivos com o SHA de blob do git e package.json com a versão nova", async () => {
+    const { pacoteCloudflare } = await import("../scripts/pacotes.mjs");
+    const { unzipSync } = await import("fflate");
+    const { execFileSync } = await import("node:child_process");
+    const fonte = { "a.ts": new TextEncoder().encode("oi\n"), "package.json": new TextEncoder().encode('{"name":"wolf-press","version":"0.9.0"}') };
+    const { zip, arquivos } = pacoteCloudflare(fonte, "1.0.0");
+    const dentro = unzipSync(zip);
+    expect(JSON.parse(new TextDecoder().decode(dentro["package.json"])).version).toBe("1.0.0");
+    expect(arquivos["a.ts"]).toBe(execFileSync("git", ["hash-object", "--stdin"], { input: "oi\n" }).toString().trim());
+    expect(Object.keys(arquivos).sort()).toEqual(["a.ts", "package.json"]);
+  });
+});

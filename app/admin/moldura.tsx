@@ -86,6 +86,9 @@ function Moldura({ onSair }: { onSair: () => void }) {
   // Balão com os submenus de um item fechado, ao passar o mouse (computador), como no WordPress.
   const [balao, setBalao] = useState<{ id: string; top: number } | null>(null);
   useEffect(() => void api<{ naoLidas: number }>("/admin/resumo").then((r) => setNaoLidas(r.naoLidas)).catch(() => {}), [rota.tela]);
+  // Versão nova do sistema: número 1 em Ferramentas (a consulta fica guardada no servidor, sem ir ao GitHub aqui).
+  const [atualizacao, setAtualizacao] = useState(0);
+  useEffect(() => void api<{ nova: string | null }>("/admin/atualizacoes/aviso").then((r) => setAtualizacao(r.nova ? 1 : 0)).catch(() => {}), [rota.tela]);
   const sair = (tudo: boolean) => async () => {
     await api(tudo ? "/auth/logout-all" : "/auth/logout", { method: "POST" }).catch(() => {});
     onSair();
@@ -126,8 +129,10 @@ function Moldura({ onSair }: { onSair: () => void }) {
                   >
                     <Icone nome={m.icone} />
                     {rotuloItem(m)}
-                    {m.bolha && naoLidas > 0 && (
-                      <span className="ml-auto rounded-full bg-[#d4583f] px-1.5 text-[0.7rem] font-bold leading-[1.15rem] text-papel tabular-nums">{naoLidas}</span>
+                    {m.bolha && (m.bolha === "naoLidas" ? naoLidas : atualizacao) > 0 && (
+                      <span className="ml-auto rounded-full bg-[#d4583f] px-1.5 text-[0.7rem] font-bold leading-[1.15rem] text-papel tabular-nums">
+                        {m.bolha === "naoLidas" ? naoLidas : atualizacao}
+                      </span>
                     )}
                   </a>
                   {ativo && m.subs && (

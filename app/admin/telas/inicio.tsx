@@ -67,6 +67,8 @@ export function Inicio() {
   const [semana, setSemana] = useState<Dia[]>([]);
   const [recolhidos, setRecolhidos] = useState<string[]>(lerRecolhidos);
   const carregar = () => api<Resumo>("/admin/resumo").then(setR);
+  const [versaoNova, setVersaoNova] = useState<string | null>(null);
+  useEffect(() => void api<{ nova: string | null }>("/admin/atualizacoes/aviso").then((v) => setVersaoNova(v.nova)).catch(() => {}), []);
   useEffect(() => {
     void carregar();
     void api<{ porDia: Dia[] }>("/admin/estatisticas?dias=7").then((s) => setSemana(s.porDia));
@@ -98,6 +100,14 @@ export function Inicio() {
           {t.adicionarNova}
         </a>
       </Cabeca>
+      {versaoNova && (
+        <p role="status" className="cartao-painel flex flex-wrap items-center gap-3">
+          {t.haVersaoNova.replace("{v}", versaoNova)}
+          <a className="btn" href={h({ tela: "ferramentas", sub: "atualizacoes" })}>
+            {t.verAtualizacao}
+          </a>
+        </p>
+      )}
       <div className="grid items-start gap-6 lg:grid-cols-2">
         <div className="grid gap-6">
           <Bloco id="agora" titulo={t.agora} {...b}>

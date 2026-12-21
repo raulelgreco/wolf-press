@@ -8,7 +8,8 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { abrirChave, assinarTexto } from "./assinatura.mjs";
-import { arquivosDoPacoteNode, montarZip, resumoDoPacote } from "./pacotes.mjs";
+import { unzipSync } from "fflate";
+import { arquivosDoPacoteNode, montarZip, pacoteCloudflare, resumoDoPacote } from "./pacotes.mjs";
 import { perguntarSenha } from "./senha-oculta.mjs";
 
 const versao = process.argv[2] ?? "";
@@ -28,6 +29,13 @@ const arqChave = join(homedir(), ".wolf-press", "chave-assinatura.json");
 if (!existsSync(arqChave)) sair("Falta a chave de assinatura: rode `pnpm chave-assinatura` uma vez.");
 
 const rodar = (cmd, l) => execFileSync(cmd, l, { stdio: "inherit" });
+// Os pacotes já levam a versão nova (o site lê a versão instalada do package.json). Se não publicar, volta o arquivo.
+let publicado = false;
+const ARQ_VERSAO = "worker/versao.ts";
+process.on("exit", () => publicado || execFileSync("git", ["checkout", "--", "package.json", ARQ_VERSAO]));
+pkg.version = versao;
+writeFileSync("package.json", JSON.stringify(pkg, null, 2) + "\n");
+writeFileSync(ARQ_VERSAO, readFileSync(ARQ_VERSAO, "utf8").replace(/VERSAO_INSTALADA = "[^"]*"/, `VERSAO_INSTALADA = "${versao}"`));
 console.log("→ testes nas duas tomadas");
 rodar("pnpm", ["test"]);
 rodar("pnpm", ["test:node"]);
@@ -44,10 +52,13 @@ const zipNode = montarZip({
   // Primeira instalação: o pacote já aponta para a própria versão.
   "versoes/atual": new TextEncoder().encode(versao),
 });
-const zipCf = execFileSync("git", ["archive", "--format=zip", "HEAD"], { maxBuffer: 512 * 1024 * 1024 });
+const fonte = unzipSync(new Uint8Array(execFileSync("git", ["archive", "--format=zip", "HEAD"], { maxBuffer: 512 * 1024 * 1024 })));
+for (const c of Object.keys(fonte)) if (c.endsWith("/")) delete fonte[c];
+fonte[ARQ_VERSAO] = readFileSync(ARQ_VERSAO);
+const { zip: zipCf, arquivos } = pacoteCloudflare(fonte, versao);
 const pacotes = {
   node: resumoDoPacote(`wolf-press-${versao}-node.zip`, zipNode),
-  cloudflare: resumoDoPacote(`wolf-press-${versao}-cloudflare.zip`, zipCf),
+  cloudflare: { ...resumoDoPacote(`wolf-press-${versao}-cloudflare.zip`, zipCf), arquivos },
 };
 writeFileSync(join(pasta, pacotes.node.arquivo), zipNode);
 writeFileSync(join(pasta, pacotes.cloudflare.arquivo), zipCf);
@@ -63,10 +74,9 @@ const rl = createInterface({ input: process.stdin, output: process.stdout });
 const ok = (await rl.question(`Publicar a versão ${versao} no GitHub (raulelgreco/wolf-press)? Escreva sim: `)).trim().toLowerCase() === "sim";
 rl.close();
 if (!ok) sair("Nada foi publicado. Os pacotes ficaram em " + pasta);
-pkg.version = versao;
-writeFileSync("package.json", JSON.stringify(pkg, null, 2) + "\n");
-rodar("git", ["commit", "-q", "-m", `Versão ${versao}`, "--", "package.json"]);
+rodar("git", ["commit", "-q", "-m", `Versão ${versao}`, "--", "package.json", ARQ_VERSAO]);
 rodar("git", ["tag", "-a", `v${versao}`, "-m", `Versão ${versao}`]);
 rodar("git", ["push", "origin", "main", `v${versao}`]);
 rodar("gh", ["release", "create", `v${versao}`, "--title", `Wolf Press ${versao}`, "--notes", notas, join(pasta, pacotes.node.arquivo), join(pasta, pacotes.cloudflare.arquivo), join(pasta, "versao.json")]);
+publicado = true;
 console.log(`Versão ${versao} publicada.`);
