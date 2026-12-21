@@ -48,6 +48,8 @@ beforeAll(async () => {
   ]);
   autora = await entrar("autora.av@exemplo.com");
   org = await entrar("org.av@exemplo.com");
+  // Estar na chamada não basta: o painel dá o nível de organizador.
+  await env.DB.prepare("UPDATE contas SET papel = 'organizador' WHERE email = ?").bind("org.av@exemplo.com").run();
   await api("/conta/perfil", { method: "PUT", headers: org, json: { nome: "Maria Organiza" } });
   const r = await enviarArquivo(autora, "/conta/submissoes", { item: "cav", titulo: "Capítulo", resumo: "Resumo" }, docx("Primeiro parágrafo aqui.", "Segundo trecho."));
   id = (await r.json<{ id: string }>()).id;

@@ -1,11 +1,11 @@
-// Área do autor (chamadas para publicação): /conta/entrar (Google ou link no e-mail) e /conta (minha área).
+// Área do autor (chamadas para publicação): /conta/entrar (Google ou e-mail e senha; cadastro e "esqueci a senha") e /conta (minha área).
 // shortcut: textos só em português; traduzir quando alguma editora abrir chamadas em outro idioma.
 import { useState, type FormEvent } from "react";
 import { Link, redirect, useNavigate, useRevalidator } from "react-router";
 import type { Route } from "./+types/conta";
 import { api, ApiError, fmtData, tituloSite } from "../api";
 
-type Estado = { ativo: boolean; google: boolean; conta: { id: string; email: string; nome: string } | null };
+type Estado = { ativo: boolean; google: boolean; conta: { id: string; email: string; nome: string; papel: string } | null };
 type MeuTexto = { id: string; titulo: string; situacao: string; enviado: string; chamada: string };
 type Organizo = { id: string; titulo: string; prazo: string; submissoes: { id: string; titulo: string; situacao: string; enviado: string; autor: string; email: string; pagamento: string | null; noLivro: boolean }[] };
 export const SITUACAO: Record<string, string> = {
@@ -31,7 +31,7 @@ export async function clientLoader({ request }: Route.ClientLoaderArgs) {
   const estado = await api<Estado>("/conta/estado");
   if (!entrar && estado.ativo && !estado.conta) return redirect("/conta/entrar");
   if (entrar && estado.conta) return redirect(url.searchParams.get("destino") || "/conta");
-  const erro = url.searchParams.get("erro") === "google" ? "Não foi possível entrar com o Google. Tente de novo ou use o link no e-mail." : "";
+  const erro = url.searchParams.get("erro") === "google" ? "Não foi possível entrar com o Google. Tente de novo ou entre com e-mail e senha." : "";
   const [meus, organizo] = estado.conta && !entrar ? await Promise.all([api<MeuTexto[]>("/conta/submissoes"), api<Organizo[]>("/conta/organizacao")]) : [[], []];
   return { entrar, estado, erro, meus, organizo };
 }
@@ -57,46 +57,82 @@ export default function PaginaConta({ loaderData }: Route.ComponentProps) {
 
 const titulo = "text-[clamp(2.25rem,5vw,3.5rem)] font-bold leading-none tracking-[-0.03em]";
 
-function Entrar({ google, erroInicial }: { google: boolean; erroInicial: string }) {
-  const [estado, setEstado] = useState<"" | "enviando" | "enviado">("");
-  const [erro, setErro] = useState(erroInicial);
-  const [email, setEmail] = useState("");
-  const destino = typeof window === "undefined" ? "/conta" : new URLSearchParams(window.location.search).get("destino") || "/conta";
+type Modo = "entrar" | "cadastro" | "esqueci";
 
-  async function pedir(e: FormEvent) {
+function Entrar({ google, erroInicial }: { google: boolean; erroInicial: string }) {
+  const navegar = useNavigate();
+  const [modo, setModo] = useState<Modo>("entrar");
+  const [enviando, setEnviando] = useState(false);
+  const [aviso, setAviso] = useState("");
+  const [erro, setErro] = useState(erroInicial);
+  const [nome, setNome] = useState("");
+  const [email, setEmail] = useState("");
+  const [senha, setSenha] = useState("");
+  const destino = typeof window === "undefined" ? "/conta" : new URLSearchParams(window.location.search).get("destino") || "/conta";
+  const trocar = (m: Modo) => {
+    setModo(m);
+    setErro("");
+    setAviso("");
+  };
+
+  async function enviar(e: FormEvent) {
     e.preventDefault();
-    setEstado("enviando");
+    setEnviando(true);
     setErro("");
     try {
-      await api("/conta/link", { method: "POST", json: { email, destino } });
-      setEstado("enviado");
+      if (modo === "entrar") {
+        await api("/conta/login", { method: "POST", json: { email, senha } });
+        return navegar(destino);
+      }
+      if (modo === "cadastro") {
+        await api("/conta/cadastro", { method: "POST", json: { nome, email, senha } });
+        setAviso(`Quase pronto: enviamos um link para ${email}. Abra o e-mail e clique nele para confirmar o cadastro (vale por 15 minutos).`);
+      } else {
+        await api("/conta/link", { method: "POST", json: { email, destino: "/conta?senha=nova" } });
+        setAviso(`Se ${email} tiver cadastro, enviamos um link para criar uma senha nova (vale por 15 minutos).`);
+      }
     } catch (e) {
       setErro(e instanceof ApiError ? e.message : "Não foi possível enviar. Tente de novo.");
-      setEstado("");
+    } finally {
+      setEnviando(false);
     }
   }
 
+  const tituloModo = { entrar: "Entrar", cadastro: "Criar cadastro", esqueci: "Esqueci a senha" }[modo];
   return (
     <>
-      <h1 className={titulo}>Entrar</h1>
-      <p className="mt-4 text-lg text-terra">Para enviar e acompanhar seus textos. Não precisa criar senha.</p>
-      {google && (
+      <h1 className={titulo}>{tituloModo}</h1>
+      <p className="mt-4 text-lg text-terra">{modo === "esqueci" ? "Mandamos um link para o seu e-mail; por ele você cria uma senha nova." : "Para enviar e acompanhar seus textos."}</p>
+      {google && modo !== "esqueci" && (
         <a href={`/api/conta/google?destino=${encodeURIComponent(destino)}`} className="btn btn-ghost mt-8 w-fit">
-          Entrar com o Google
+          {modo === "cadastro" ? "Cadastrar com o Google" : "Entrar com o Google"}
         </a>
       )}
-      {estado === "enviado" ? (
+      {aviso ? (
         <p role="status" className="surgir mt-8 rounded-[1.5rem] bg-lima/40 p-6 text-lg font-semibold text-terra-escura">
-          Enviamos um link para {email}. Abra o e-mail e clique no link (vale por 15 minutos).
+          {aviso}
         </p>
       ) : (
-        <form onSubmit={pedir} className="mt-8 grid gap-4">
+        <form onSubmit={enviar} className="mt-8 grid gap-4">
+          {google && modo !== "esqueci" && <p className="text-sm font-medium text-terra/80">Ou com e-mail e senha:</p>}
+          {modo === "cadastro" && (
+            <label className="grid gap-2">
+              <span className="text-sm font-medium text-terra/80">Nome completo (como deve sair na publicação)</span>
+              <input className="campo" required minLength={2} maxLength={120} autoComplete="name" value={nome} onChange={(e) => setNome(e.target.value)} />
+            </label>
+          )}
           <label className="grid gap-2">
-            <span className="text-sm font-medium text-terra/80">{google ? "Ou receba um link no seu e-mail" : "Seu e-mail"}</span>
+            <span className="text-sm font-medium text-terra/80">E-mail</span>
             <input className="campo" type="email" required maxLength={200} autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} />
           </label>
-          <button type="submit" className="btn btn-lima w-fit" disabled={estado === "enviando"}>
-            {estado === "enviando" ? "Enviando…" : "Receber o link"}
+          {modo !== "esqueci" && (
+            <label className="grid gap-2">
+              <span className="text-sm font-medium text-terra/80">{modo === "cadastro" ? "Crie uma senha (8 caracteres ou mais)" : "Senha"}</span>
+              <input className="campo" type="password" required minLength={modo === "cadastro" ? 8 : 1} maxLength={200} autoComplete={modo === "cadastro" ? "new-password" : "current-password"} value={senha} onChange={(e) => setSenha(e.target.value)} />
+            </label>
+          )}
+          <button type="submit" className="btn btn-lima w-fit" disabled={enviando}>
+            {enviando ? "Enviando…" : { entrar: "Entrar", cadastro: "Criar cadastro", esqueci: "Receber o link" }[modo]}
           </button>
         </form>
       )}
@@ -105,7 +141,46 @@ function Entrar({ google, erroInicial }: { google: boolean; erroInicial: string 
           {erro}
         </p>
       )}
+      <p className="mt-8 flex flex-wrap gap-x-6 gap-y-2 text-terra">
+        {modo !== "entrar" && <button type="button" className="underline underline-offset-4" onClick={() => trocar("entrar")}>Já tenho cadastro</button>}
+        {modo !== "cadastro" && <button type="button" className="underline underline-offset-4" onClick={() => trocar("cadastro")}>Criar cadastro</button>}
+        {modo === "entrar" && <button type="button" className="underline underline-offset-4" onClick={() => trocar("esqueci")}>Esqueci a senha</button>}
+      </p>
     </>
+  );
+}
+
+/** Senha da conta: criar (quem entrou pelo Google ou pelo link de "esqueci a senha") ou trocar. */
+function Senha() {
+  const nova = typeof window !== "undefined" && new URLSearchParams(window.location.search).get("senha") === "nova";
+  const [senha, setSenha] = useState("");
+  const [aviso, setAviso] = useState("");
+  const [erro, setErro] = useState("");
+  async function salvar(e: FormEvent) {
+    e.preventDefault();
+    setErro("");
+    try {
+      await api("/conta/senha", { method: "PUT", json: { senha } });
+      setSenha("");
+      setAviso("Senha salva.");
+    } catch (e) {
+      setErro(e instanceof ApiError ? e.message : "Não foi possível salvar.");
+    }
+  }
+  return (
+    <form onSubmit={salvar} className={`grid gap-4 ${nova ? "mt-8 rounded-[1.5rem] bg-lima/30 p-6" : "mt-10"}`}>
+      <label className="grid gap-2">
+        <span className="text-sm font-medium text-terra/80">{nova ? "Crie a sua senha nova (8 caracteres ou mais)" : "Senha nova (8 caracteres ou mais)"}</span>
+        <input className="campo" type="password" required minLength={8} maxLength={200} autoComplete="new-password" autoFocus={nova} value={senha} onChange={(e) => setSenha(e.target.value)} />
+      </label>
+      <div className="flex flex-wrap items-center gap-4">
+        <button type="submit" className="btn btn-lima w-fit">
+          Salvar senha
+        </button>
+        {aviso && <span role="status" className="text-terra">{aviso}</span>}
+        {erro && <span role="alert" className="text-[#b3402e]">{erro}</span>}
+      </div>
+    </form>
   );
 }
 
@@ -139,6 +214,12 @@ function MinhaArea({ conta, meus, organizo }: { conta: NonNullable<Estado["conta
       <p className="mt-4 text-lg text-terra">
         Você entrou como <strong>{conta.email}</strong>.
       </p>
+      {(conta.papel === "editor" || conta.papel === "admin") && (
+        <a href="/admin" className="btn btn-lima mt-6 w-fit">
+          Abrir o painel
+        </a>
+      )}
+      {typeof window !== "undefined" && new URLSearchParams(window.location.search).get("senha") === "nova" && <Senha />}
 
       {organizo.map((ch) => (
         <section key={ch.id} className="mt-12">
@@ -201,6 +282,8 @@ function MinhaArea({ conta, meus, organizo }: { conta: NonNullable<Estado["conta
           )}
         </div>
       </form>
+
+      {!(typeof window !== "undefined" && new URLSearchParams(window.location.search).get("senha") === "nova") && <Senha />}
 
       <div className="mt-14 flex flex-wrap gap-4 border-t border-linha pt-8">
         <button type="button" className="btn btn-ghost" onClick={sair}>

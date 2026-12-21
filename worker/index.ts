@@ -30,7 +30,7 @@ import { sessaoValida, SESSION, sha256 } from "./sessao";
 import { montarLivro } from "./livro";
 import { avisoAssinado, criarPreferencia, lerPagamento } from "./pagamento";
 import { comentarDocx, docxParaHtml, ehDocx, textoDoBloco } from "./docx";
-import { apagarConta, chamadaAberta, lerChamada, organizadoresDe, type Conta, contaDaSessao, contaDoEmail, COOKIE_CONTA, COOKIE_OAUTH, criarSessao, destinoSeguro, DIAS_SESSAO, encerrarSessao, idaAoGoogle, pedirLink, urlDoGoogle, usarLink, voltaDoGoogle } from "./contas";
+import { apagarConta, nivel, PAPEIS, chamadaAberta, lerChamada, organizadoresDe, type Conta, contaDaSessao, contaDoEmail, COOKIE_CONTA, COOKIE_OAUTH, criarSessao, destinoSeguro, DIAS_SESSAO, encerrarSessao, idaAoGoogle, pedirLink, urlDoGoogle, usarLink, voltaDoGoogle } from "./contas";
 import { carregarDemo, siteVazio } from "./demo";
 
 type AppEnv = { Bindings: Env };
@@ -433,6 +433,55 @@ app.post("/conta/entrar", async (c) => {
   return c.json({ ok: true, destino: l.destino });
 });
 
+const SenhaNova = z.string().min(8, "A senha precisa de 8 caracteres ou mais").max(200);
+const CadastroInput = z.object({ nome: z.string().trim().min(2, "Escreva o seu nome").max(120), email: z.string().trim().toLowerCase().pipe(z.email().max(200)), senha: SenhaNova });
+/** Link de confirmação do e-mail (ao clicar, a conta fica confirmada e já entra). */
+async function enviarConfirmacao(c: Ctx, email: string) {
+  const link = `${enderecoDoSite(c)}/conta/entrar?t=${await pedirLink(c.env.DB, email, "/conta")}`;
+  await enviarEmail(c, email, "Confirme o seu e-mail", `Para confirmar o seu cadastro e entrar, abra este link (vale por 15 minutos e uma vez só):\n\n${link}\n\nSe não foi você, ignore este e-mail.`);
+}
+
+app.post("/conta/cadastro", async (c) => {
+  if (!(await contasLigadas(c))) return fail(c, 404, "Contas desligadas");
+  const d = await body(c, CadastroInput);
+  if (d instanceof Response) return d;
+  if (await limited(c, "conta-link", 5, 15 * 60_000)) return fail(c, 429, "Muitos pedidos seguidos. Espere 15 minutos.");
+  const ja = await c.env.DB.prepare("SELECT id, confirmado FROM contas WHERE email = ?").bind(d.email).first<{ id: string; confirmado: number }>();
+  if (ja?.confirmado) return fail(c, 409, "Este e-mail já tem cadastro. Entre ou use \u201cesqueci a senha\u201d.");
+  const hash = await hashPassword(d.senha);
+  if (ja) await c.env.DB.prepare("UPDATE contas SET nome = ?, senha_hash = ?, updated_at = ? WHERE id = ?").bind(d.nome, hash, now(), ja.id).run();
+  else
+    await c.env.DB.prepare("INSERT INTO contas (id, email, nome, senha_hash, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)")
+      .bind(crypto.randomUUID(), d.email, d.nome, hash, now(), now())
+      .run();
+  await enviarConfirmacao(c, d.email);
+  return c.json({ ok: true });
+});
+
+app.post("/conta/login", async (c) => {
+  if (!(await contasLigadas(c))) return fail(c, 404, "Contas desligadas");
+  const d = await body(c, z.object({ email: z.string().trim().toLowerCase().max(200), senha: z.string().min(1).max(200) }));
+  if (d instanceof Response) return d;
+  if (await limited(c, "conta-login", 8, 15 * 60_000)) return fail(c, 429, "Muitas tentativas. Espere 15 minutos.");
+  const k = await c.env.DB.prepare("SELECT id, senha_hash, confirmado FROM contas WHERE email = ?").bind(d.email).first<{ id: string; senha_hash: string | null; confirmado: number }>();
+  if (!k?.senha_hash || !(await verifyPassword(d.senha, k.senha_hash))) return fail(c, 401, "E-mail ou senha incorretos");
+  if (!k.confirmado) {
+    await enviarConfirmacao(c, d.email);
+    return fail(c, 403, "Confirme o seu e-mail: mandamos o link de novo.");
+  }
+  await abrirSessaoConta(c, k.id);
+  return c.json({ ok: true });
+});
+
+app.put("/conta/senha", async (c) => {
+  const conta = await contaAtual(c);
+  if (!conta) return fail(c, 401, "Entre na sua conta");
+  const d = await body(c, z.object({ senha: SenhaNova }));
+  if (d instanceof Response) return d;
+  await c.env.DB.prepare("UPDATE contas SET senha_hash = ?, confirmado = 1, updated_at = ? WHERE id = ?").bind(await hashPassword(d.senha), now(), conta.id).run();
+  return c.json({ ok: true });
+});
+
 app.get("/conta/google", async (c) => {
   if (!(await contasLigadas(c)) || !temGoogle(c)) return fail(c, 404, "Entrar com o Google não está ligado");
   const ida = await idaAoGoogle();
@@ -550,12 +599,15 @@ app.get("/conta/submissoes", async (c) => {
 });
 
 /** Chamadas que esta conta organiza (o e-mail dela está na chamada). */
+/** Organiza a chamada: editor e admin, todas; organizador, as que têm o e-mail dele; autor, nenhuma. */
+const organizaChamada = (conta: Conta, extra: string) =>
+  nivel(conta.papel) >= nivel("editor") || (conta.papel === "organizador" && organizadoresDe(extra).includes(conta.email));
 async function chamadasDoOrganizador(db: D1Database, conta: Conta) {
+  if (nivel(conta.papel) < nivel("organizador")) return [];
   const { results } = await db
-    .prepare("SELECT i.id, i.title, i.date, i.extra FROM items i JOIN paginas p ON p.id = i.pagina_id WHERE p.tipo = 'chamadas' AND instr(lower(i.extra), ?) > 0")
-    .bind(conta.email)
+    .prepare("SELECT i.id, i.title, i.date, i.extra FROM items i JOIN paginas p ON p.id = i.pagina_id WHERE p.tipo = 'chamadas'")
     .all<{ id: string; title: string; date: string; extra: string }>();
-  return results.filter((r) => organizadoresDe(r.extra).includes(conta.email));
+  return results.filter((r) => organizaChamada(conta, r.extra));
 }
 
 app.get("/conta/organizacao", async (c) => {
@@ -648,7 +700,7 @@ async function textoDaConta(db: D1Database, conta: Conta, id: string) {
     .bind(id)
     .first<{ id: string; conta_id: string; titulo: string; resumo: string; coautores: string; situacao: string; autor: string; email: string; chamada: string; extra: string; created_at: string }>();
   if (!s) return null;
-  const papel = organizadoresDe(s.extra).includes(conta.email) ? "organizador" : s.conta_id === conta.id ? "autor" : null;
+  const papel = organizaChamada(conta, s.extra) ? "organizador" : s.conta_id === conta.id ? "autor" : null;
   if (!papel) return null;
   const v = await db
     .prepare("SELECT id, numero, arquivo, nome, html, decisao, parecer, created_at FROM submissoes_versoes WHERE submissao_id = ? ORDER BY numero DESC LIMIT 1")
@@ -924,17 +976,28 @@ app.post("/auth/login", async (c) => {
 });
 
 const hasSession = (c: Ctx) => sessaoValida(c.env.DB, getCookie(c, SESSION));
+/** Quem entra no painel: o administrador do sistema (login do painel) ou um cadastrado com nível editor ou admin. */
+async function papelNoPainel(c: Ctx): Promise<"admin" | "editor" | null> {
+  if (await hasSession(c)) return "admin";
+  const k = await contaAtual(c);
+  return k && nivel(k.papel) >= nivel("editor") ? (k.papel as "admin" | "editor") : null;
+}
 
 app.get("/auth/me", async (c) => {
-  if (!(await hasSession(c))) return c.json({ admin: false });
-  const u = await usuarioDaSessao(c.env.DB, await sha256(getCookie(c, SESSION) ?? ""));
-  return c.json({ admin: true, email: u?.email ?? c.env.ADMIN_EMAIL });
+  const papel = await papelNoPainel(c);
+  if (!papel) return c.json({ admin: false });
+  const u = (await hasSession(c)) ? await usuarioDaSessao(c.env.DB, await sha256(getCookie(c, SESSION) ?? "")) : null;
+  return c.json({ admin: true, papel, email: u?.email ?? (await contaAtual(c))?.email ?? c.env.ADMIN_EMAIL });
 });
 
 app.post("/auth/logout", async (c) => {
   const token = getCookie(c, SESSION);
   if (token) await c.env.DB.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(await sha256(token)).run();
   deleteCookie(c, SESSION, { path: "/", secure: true });
+  // Editor ou admin cadastrado entra no painel pela conta do site: sair do painel encerra essa também.
+  const conta = getCookie(c, COOKIE_CONTA);
+  if (conta) await encerrarSessao(c.env.DB, conta);
+  deleteCookie(c, COOKIE_CONTA, { path: "/", secure: true });
   return c.json({ ok: true });
 });
 
@@ -946,9 +1009,29 @@ app.post("/auth/logout-all", async (c) => {
   return c.json({ ok: true });
 });
 
-const requireAdmin: MiddlewareHandler<AppEnv> = async (c, next) =>
-  (await hasSession(c)) ? next() : fail(c, 401, "Entre no painel para continuar");
+// Editor cuida do conteúdo; níveis, atualizações, e-mail, IA, temas, fontes e configurações são só do admin.
+const SO_ADMIN = /^\/api\/admin\/(contas|atualizacoes|email-servidor|ai|demo|github|temas|fontes)(\/|$)/;
+const requireAdmin: MiddlewareHandler<AppEnv> = async (c, next) => {
+  const papel = await papelNoPainel(c);
+  if (!papel) return fail(c, 401, "Entre no painel para continuar");
+  if (papel === "editor" && (SO_ADMIN.test(c.req.path) || (c.req.path === "/api/admin/config" && c.req.method !== "GET"))) return fail(c, 403, "Só o administrador pode fazer isso");
+  return next();
+};
 app.use("/admin/*", requireAdmin);
+
+// Cadastrados do site (autores, organizadores, editores, admins): lista e nível.
+app.get("/admin/contas", async (c) => {
+  const { results } = await c.env.DB.prepare(
+    "SELECT k.id, k.nome, k.email, k.papel, k.confirmado, k.google_sub IS NOT NULL AS google, k.created_at, (SELECT count(*) FROM submissoes s WHERE s.conta_id = k.id) AS textos FROM contas k ORDER BY k.created_at DESC",
+  ).all();
+  return c.json(results);
+});
+app.put("/admin/contas/:id", async (c) => {
+  const d = await body(c, z.object({ papel: z.enum(PAPEIS) }));
+  if (d instanceof Response) return d;
+  const r = await c.env.DB.prepare("UPDATE contas SET papel = ?, updated_at = ? WHERE id = ?").bind(d.papel, now(), c.req.param("id")).run();
+  return r.meta.changes ? c.json({ ok: true }) : fail(c, 404, "Cadastro não encontrado");
+});
 
 // Atualizações: versão instalada e, se houver, a nova (só com assinatura conferida). Node troca a versão no próprio
 // servidor (env.ATUALIZAR); Cloudflare grava a versão na cópia do site no GitHub e a publicação automática publica.

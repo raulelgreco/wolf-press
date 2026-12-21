@@ -81,6 +81,8 @@ describe("organizador gera o livro da chamada", () => {
   it("só o organizador, só aprovados e pagos, na ordem pedida", async () => {
     await env.DB.prepare("INSERT OR REPLACE INTO config (key, data, updated_at) VALUES ('contas', '{\"ativo\":true}', ?)").bind(agora).run();
     org = await entrar("org.lv@exemplo.com");
+    // Estar na chamada não basta: o painel dá o nível de organizador.
+    await env.DB.prepare("UPDATE contas SET papel = 'organizador' WHERE email = ?").bind("org.lv@exemplo.com").run();
     autora = await entrar("autora.lv@exemplo.com");
     const conta = (await env.DB.prepare("SELECT id FROM contas WHERE email = 'autora.lv@exemplo.com'").first<{ id: string }>())!.id;
     const sub = (id: string, titulo: string, situacao: string, html: string) => [

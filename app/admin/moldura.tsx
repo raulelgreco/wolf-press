@@ -4,7 +4,7 @@ import { LoboReporter, NOME_SISTEMA } from "../components/wolf-press";
 import { Emblema, useMarcaPainel } from "../components/identidade";
 import { api } from "../api";
 import { useT } from "./idioma";
-import { hrefDe, MENU, type ItemMenu } from "./menu";
+import { hrefDe, menuDe, type ItemMenu } from "./menu";
 import { tipoDe } from "../tipos";
 import { RotaPainel, useRota } from "./rota";
 import { AbasTela } from "./abas-tela";
@@ -12,6 +12,7 @@ import { Estatisticas } from "./telas/estatisticas";
 import { Traducao } from "./telas/ia";
 import { Inicio } from "./telas/inicio";
 import { Perfil } from "./telas/perfil";
+import { Cadastrados } from "./telas/cadastrados";
 import { ItensDaPagina } from "./telas/itens-pagina";
 import { PaginasCriadas } from "./telas/paginas-criadas";
 import { Aparencia, RodapeTela } from "./telas/aparencia";
@@ -59,10 +60,10 @@ export const Icone = ({ nome }: { nome: string }) => (
 
 const hrefItem = (m: ItemMenu) => hrefDe({ tela: m.id, sub: m.subs?.[0]?.sub });
 
-export function Painel({ onSair }: { onSair: () => void }) {
+export function Painel({ onSair, papel = "admin" }: { onSair: () => void; papel?: string }) {
   return (
     <RotaPainel>
-      <Moldura onSair={onSair} />
+      <Moldura onSair={onSair} papel={papel} />
     </RotaPainel>
   );
 }
@@ -70,7 +71,8 @@ export function Painel({ onSair }: { onSair: () => void }) {
 // Ícone de cada página com itens no menu lateral, pelo tipo.
 const ICONE_TIPO: Record<string, keyof typeof ICONE> = { publicacoes: "livro", trajetoria: "pasta", palestras: "microfone", portfolio: "foguete", galeria: "imagem", produtos: "caixa", repositorio: "pasta" };
 
-function Moldura({ onSair }: { onSair: () => void }) {
+function Moldura({ onSair, papel }: { onSair: () => void; papel: string }) {
+  const MENU = menuDe(papel);
   const { t } = useT();
   const { nome: nomeSite } = useDadosSite();
   const { rota } = useRota();
@@ -256,7 +258,7 @@ function Tela() {
   if (tela === "mensagens") return <Mensagens />;
   if (tela === "aparencia") return sub === "rodape" ? <RodapeTela /> : sub === "menus" ? <MenusTela /> : sub === "temas" ? <Temas /> : <Aparencia />;
   if (tela === "ferramentas") return sub === "demonstracao" ? <Demonstracao /> : sub === "atualizacoes" ? <Atualizacoes /> : <Lixeira />;
-  if (tela === "usuarios") return sub === "autores" ? <Autores /> : <Perfil />;
+  if (tela === "usuarios") return sub === "autores" ? <Autores /> : sub === "cadastrados" ? <Cadastrados /> : <Perfil />;
   if (tela === "configuracoes") return sub === "ia" ? <Traducao /> : sub === "idiomas" ? <IdiomasTela /> : sub === "email" ? <EmailTela /> : <Pagina key="site" chave="site" />;
   return <Inicio />;
 }

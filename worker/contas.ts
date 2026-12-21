@@ -18,7 +18,11 @@ export const emailLimpo = (e: string) => e.trim().toLowerCase();
 /** Para onde voltar depois de entrar: só caminho do próprio site ("/x"), nunca "//outro" nem endereço completo. */
 export const destinoSeguro = (d: unknown) => (typeof d === "string" && /^\/(?![/\\])[\w\-./?=&%#]*$/.test(d) && d.length <= 300 ? d : "/conta");
 
-export type Conta = { id: string; email: string; nome: string };
+export type Conta = { id: string; email: string; nome: string; papel: Papel };
+/** Níveis, do menor para o maior. Admin e editor entram no painel; organizador avalia as chamadas em que está. */
+export const PAPEIS = ["autor", "organizador", "editor", "admin"] as const;
+export type Papel = (typeof PAPEIS)[number];
+export const nivel = (p: string) => Math.max(0, PAPEIS.indexOf(p as Papel));
 
 /** Cria o link de entrada e devolve o código (vai no e-mail; no banco fica só o resumo). */
 export async function pedirLink(db: D1Database, email: string, destino?: unknown) {
@@ -43,17 +47,19 @@ export async function usarLink(db: D1Database, codigo: unknown) {
 export async function contaDoEmail(db: D1Database, email: string, google?: { sub: string; nome: string }): Promise<Conta> {
   const e = emailLimpo(email);
   const achada =
-    (google && (await db.prepare("SELECT id, email, nome FROM contas WHERE google_sub = ?").bind(google.sub).first<Conta>())) ||
-    (await db.prepare("SELECT id, email, nome FROM contas WHERE email = ?").bind(e).first<Conta>());
+    (google && (await db.prepare("SELECT id, email, nome, papel FROM contas WHERE google_sub = ?").bind(google.sub).first<Conta>())) ||
+    (await db.prepare("SELECT id, email, nome, papel FROM contas WHERE email = ?").bind(e).first<Conta>());
   if (achada) {
+    // Chegou pelo link do e-mail ou pelo Google: o e-mail é dela.
+    await db.prepare("UPDATE contas SET confirmado = 1 WHERE id = ? AND confirmado = 0").bind(achada.id).run();
     if (google) {
       await db.prepare("UPDATE contas SET google_sub = ?, nome = CASE WHEN nome = '' THEN ? ELSE nome END, updated_at = ? WHERE id = ?").bind(google.sub, google.nome.slice(0, 120), agora(), achada.id).run();
       return { ...achada, nome: achada.nome || google.nome.slice(0, 120) };
     }
     return achada;
   }
-  const c = { id: crypto.randomUUID(), email: e, nome: (google?.nome ?? "").slice(0, 120) };
-  await db.prepare("INSERT INTO contas (id, email, nome, google_sub, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)").bind(c.id, c.email, c.nome, google?.sub ?? null, agora(), agora()).run();
+  const c: Conta = { id: crypto.randomUUID(), email: e, nome: (google?.nome ?? "").slice(0, 120), papel: "autor" };
+  await db.prepare("INSERT INTO contas (id, email, nome, google_sub, confirmado, created_at, updated_at) VALUES (?, ?, ?, ?, 1, ?, ?)").bind(c.id, c.email, c.nome, google?.sub ?? null, agora(), agora()).run();
   return c;
 }
 
@@ -67,7 +73,7 @@ export async function criarSessao(db: D1Database, contaId: string) {
 export async function contaDaSessao(db: D1Database, codigo: string | undefined): Promise<Conta | null> {
   if (!codigo || !/^[A-Za-z0-9_-]{43}$/.test(codigo)) return null;
   return db
-    .prepare("SELECT c.id, c.email, c.nome FROM contas_sessoes s JOIN contas c ON c.id = s.conta_id WHERE s.token_hash = ? AND s.expires_at > ?")
+    .prepare("SELECT c.id, c.email, c.nome, c.papel FROM contas_sessoes s JOIN contas c ON c.id = s.conta_id WHERE s.token_hash = ? AND s.expires_at > ?")
     .bind(await sha256(codigo), agora())
     .first<Conta>();
 }

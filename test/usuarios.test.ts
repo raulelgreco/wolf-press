@@ -42,7 +42,7 @@ describe("usuários no banco", () => {
     expect(r.status).toBe(200);
     const cookie = cookieDe(r);
     const outra = cookieDe(await login("admin@teste.dev", SENHA));
-    expect(await (await api("/auth/me", { headers: { cookie } })).json()).toEqual({ admin: true, email: "admin@teste.dev" });
+    expect(await (await api("/auth/me", { headers: { cookie } })).json()).toEqual({ admin: true, papel: "admin", email: "admin@teste.dev" });
 
     const trocar = (atual: string, nova: string, c = cookie) => api("/admin/senha", { method: "PUT", headers: { cookie: c }, body: JSON.stringify({ atual, nova }) });
     expect((await api("/admin/senha", { method: "PUT", body: JSON.stringify({ atual: SENHA, nova: "x".repeat(12) }) })).status).toBe(401);

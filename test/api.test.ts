@@ -114,7 +114,7 @@ describe("painel", () => {
   it("auth/me: e-mail só para quem está logado", async () => {
     expect(await (await api("/auth/me")).json()).toEqual({ admin: false });
     const cookie = await login();
-    expect(await (await api("/auth/me", { headers: { cookie } })).json()).toEqual({ admin: true, email: "admin@teste.dev" });
+    expect(await (await api("/auth/me", { headers: { cookie } })).json()).toEqual({ admin: true, papel: "admin", email: "admin@teste.dev" });
   });
 
   it("edição rápida: trocar só o título mantém a matéria agendada", async () => {

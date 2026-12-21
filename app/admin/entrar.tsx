@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { api } from "../api";
 import { Campo, msgErro, useDadosSite } from "../components/admin-ui";
 import { useT } from "./idioma";
@@ -12,6 +12,9 @@ export function Entrar({ onOk }: { onOk: () => void }) {
   const site = useDadosSite();
   const marca = useMarcaPainel();
   const [erro, setErro] = useState("");
+  // Editor e admin cadastrados no site entram pela conta deles (Google ou e-mail e senha).
+  const [contas, setContas] = useState(false);
+  useEffect(() => void api<{ ativo: boolean }>("/conta/estado").then((r) => setContas(r.ativo)).catch(() => {}), []);
   const [enviando, setEnviando] = useState(false);
   async function entrar(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -113,6 +116,11 @@ export function Entrar({ onOk }: { onOk: () => void }) {
         <button className="btn mt-2 py-3 text-base" disabled={enviando}>
           {enviando ? t.entrando : t.entrar}
         </button>
+        {contas && (
+          <a href="/conta/entrar?destino=/admin" className="link justify-self-center text-sm">
+            {t.entrarComConta}
+          </a>
+        )}
         <a href="/" className="link justify-self-center text-sm text-terra/75">
           {t.voltarSite}
         </a>

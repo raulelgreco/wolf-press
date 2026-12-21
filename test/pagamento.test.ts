@@ -43,6 +43,8 @@ beforeAll(async () => {
   await env.DB.prepare("INSERT OR REPLACE INTO config (key, data, updated_at) VALUES ('contas', '{\"ativo\":true}', ?)").bind(agora).run();
   autora = await entrar("autora.pg@exemplo.com");
   org = await entrar("org.pg@exemplo.com");
+  // Estar na chamada não basta: o painel dá o nível de organizador.
+  await env.DB.prepare("UPDATE contas SET papel = 'organizador' WHERE email = ?").bind("org.pg@exemplo.com").run();
   contaId = (await env.DB.prepare("SELECT id FROM contas WHERE email = 'autora.pg@exemplo.com'").first<{ id: string }>())!.id;
   const cobranca = { valor: 35000, inclusos: 2, adicional: 6000 };
   await env.DB.batch([

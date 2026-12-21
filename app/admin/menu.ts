@@ -16,7 +16,7 @@ export const MENU: ItemMenu[] = [
   { id: "mensagens", icone: "envelope", rotulo: "mensagens", bolha: "naoLidas" },
   { id: "aparencia", icone: "pincel", rotulo: "aparencia", subs: [{ sub: "temas", rotulo: "temas" }, { sub: "personalizar", rotulo: "personalizar" }, { sub: "menus", rotulo: "menus" }, { sub: "rodape", rotulo: "rodape" }] },
   { id: "ferramentas", icone: "ferramenta", rotulo: "ferramentas", bolha: "atualizacao", subs: [{ sub: "lixeira", rotulo: "lixeira" }, { sub: "demonstracao", rotulo: "demonstracao" }, { sub: "atualizacoes", rotulo: "atualizacoes" }] },
-  { id: "usuarios", icone: "pessoa", rotulo: "usuarios", subs: [{ sub: "perfil", rotulo: "seuPerfil" }, { sub: "autores", rotulo: "autores" }] },
+  { id: "usuarios", icone: "pessoa", rotulo: "usuarios", subs: [{ sub: "perfil", rotulo: "seuPerfil" }, { sub: "cadastrados", rotulo: "cadastrados" }, { sub: "autores", rotulo: "autores" }] },
   {
     id: "configuracoes",
     icone: "engrenagem",
@@ -30,6 +30,12 @@ export const MENU: ItemMenu[] = [
   },
 ];
 
+/** O editor cuida do conteúdo: sem aparência, ferramentas, configurações, cadastrados e perfil do sistema (o servidor também recusa). */
+export const menuDe = (papel: string): ItemMenu[] =>
+  papel !== "editor"
+    ? MENU
+    : MENU.filter((m) => !["aparencia", "ferramentas", "configuracoes"].includes(m.id)).map((m) => (m.id === "usuarios" ? { ...m, subs: m.subs!.filter((s) => s.sub === "autores") } : m));
+
 // Subtelas aceitas: "" = a tela sem sub; com "+id" exige um id depois (editar/abc).
 const SUBS: Record<TelaId, readonly string[]> = {
   painel: ["", "estatisticas"],
@@ -40,7 +46,7 @@ const SUBS: Record<TelaId, readonly string[]> = {
   mensagens: [""],
   aparencia: ["personalizar", "temas", "menus", "rodape"],
   ferramentas: ["lixeira", "demonstracao", "atualizacoes"],
-  usuarios: ["perfil", "autores"],
+  usuarios: ["perfil", "cadastrados", "autores"],
   configuracoes: ["geral", "idiomas", "email", "ia"],
 };
 

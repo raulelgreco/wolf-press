@@ -69,6 +69,8 @@ describe("envio de textos para chamadas", () => {
 
   it("organizador (e-mail na chamada) vê os textos dela; outras pessoas não veem nada", async () => {
     const org = await entrar("org@exemplo.com");
+    // Estar na chamada não basta: o painel dá o nível de organizador.
+    await env.DB.prepare("UPDATE contas SET papel = 'organizador' WHERE email = ?").bind("org@exemplo.com").run();
     const o = await (await api("/conta/organizacao", { headers: org })).json<{ id: string; titulo: string; submissoes: { id: string; autor: string; email: string; titulo: string }[] }[]>();
     expect(o).toHaveLength(1);
     expect(o[0]).toMatchObject({ id: "ca", titulo: "Chamada aberta" });
