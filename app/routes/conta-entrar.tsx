@@ -101,12 +101,14 @@ const Ou = () => (
   </div>
 );
 
-function CampoSenha({ valor, muda, nova }: { valor: string; muda: (v: string) => void; nova: boolean }) {
+function CampoSenha({ valor, muda, nova, igualA }: { valor: string; muda: (v: string) => void; nova: boolean; igualA?: string }) {
   const [ver, setVer] = useState(false);
   return (
-    <span className="relative">
+    <span className="relative block">
       <input
-        className="campo w-full pr-12"
+        // Confirmação: o navegador avisa e não deixa enviar enquanto as duas senhas forem diferentes.
+        ref={(el) => void el?.setCustomValidity(igualA !== undefined && valor !== igualA ? "As senhas não são iguais" : "")}
+        className="campo block w-full pr-12"
         type={ver ? "text" : "password"}
         required
         minLength={nova ? 8 : 1}
@@ -136,6 +138,7 @@ function Cartao({ erro: erroInicial, destino, vinculo, modo: modoInicial }: { er
   const [erros, setErros] = useState<Record<string, string>>({});
   const [email, setEmail] = useState(vinculo?.email ?? "");
   const [senha, setSenha] = useState("");
+  const [senha2, setSenha2] = useState("");
   const [autor, setAutor] = useState<DadosAutor>(AUTOR_VAZIO);
   const [termos, setTermos] = useState(false);
   const trocar = (m: Modo) => (setModo(m), setErro(""), setErros({}), setAviso(""));
@@ -203,18 +206,23 @@ function Cartao({ erro: erroInicial, destino, vinculo, modo: modoInicial }: { er
                 erros={erros}
                 antes={
                   <Rotulo texto="E-mail" erro={erros.email} largo>
-                    <input className="campo" type="email" required maxLength={200} autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+                    <input className="campo block w-full" type="email" required maxLength={200} autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} />
                   </Rotulo>
                 }
               />
             ) : (
               <Rotulo texto="E-mail" erro={erros.email}>
-                <input className="campo" type="email" required maxLength={200} autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+                <input className="campo block w-full" type="email" required maxLength={200} autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} />
               </Rotulo>
             )}
             {(modo === "entrar" || modo === "cadastro") && (
               <Rotulo texto={modo === "cadastro" ? "Crie uma senha (8 caracteres ou mais)" : "Senha"} erro={erros.senha} largo>
                 <CampoSenha valor={senha} muda={setSenha} nova={modo === "cadastro"} />
+              </Rotulo>
+            )}
+            {modo === "cadastro" && (
+              <Rotulo texto="Confirme a senha" erro={senha2 && senha2 !== senha ? "As senhas não são iguais" : undefined} largo>
+                <CampoSenha valor={senha2} muda={setSenha2} nova igualA={senha} />
               </Rotulo>
             )}
             {modo === "cadastro" && <AceiteTermos marcado={termos} muda={setTermos} />}
