@@ -29,6 +29,17 @@ describe("atualização pela cópia no GitHub — plano", () => {
     expect(p.mantidos.sort()).toEqual(["b.ts", "public/favicon.svg", "velho-mexido.ts"]);
   });
 
+  it("publicação anterior que falhou: arquivo igual a qualquer versão conhecida não é personalização", () => {
+    // Instalada (no ar) = 1.0.0, mas a cópia já recebeu a 1.0.1 (que não chegou a publicar).
+    const base = { "a.ts": "a0", "b.ts": "b0" };
+    const naCopia = { "a.ts": "a1", "b.ts": "b1" };
+    const novo = { "a.ts": "a2", "b.ts": "b2" };
+    const repo = new Map([["a.ts", "a1"], ["b.ts", "b-do-site"]]);
+    const p = planejarAtualizacao({ repo, novo, base, outrasBases: [naCopia] });
+    expect(p.mudar).toEqual(["a.ts"]);
+    expect(p.mantidos).toEqual(["b.ts"]);
+  });
+
   it("sem base (primeira vez): não toca nos arquivos que costumam ser do site e não apaga nada", () => {
     const novo = { "a.ts": "a2", "package.json": "p", "README.md": "r", "public/favicon.svg": "f", "extensoes/x/index.tsx": "e" };
     const p = planejarAtualizacao({ repo: new Map([["a.ts", "a1"], ["package.json", "p-site"]]), novo, base: null });

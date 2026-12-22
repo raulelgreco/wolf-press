@@ -29,8 +29,11 @@ export type Plano = { mudar: string[]; apagar: string[]; mantidos: string[] };
  * base = lista assinada da versão instalada (ou null). Arquivo que o site mudou em relação à base é personalização:
  * fica como está e vai para "mantidos".
  */
-export function planejarAtualizacao(o: { repo: Map<string, string>; novo: Record<string, string>; base: Record<string, string> | null }): Plano {
+export function planejarAtualizacao(o: { repo: Map<string, string>; novo: Record<string, string>; base: Record<string, string> | null; outrasBases?: Record<string, string>[] }): Plano {
   const plano: Plano = { mudar: [], apagar: [], mantidos: [] };
+  // outrasBases: versão que já está na cópia mas não chegou a ser publicada (a publicação falhou). Arquivo igual a
+  // qualquer versão conhecida é do núcleo, não personalização do site.
+  const doNucleo = (caminho: string, sha: string | undefined) => [o.base ?? {}, ...(o.outrasBases ?? [])].some((b) => b[caminho] === sha);
   for (const [caminho, sha] of Object.entries(o.novo)) {
     const noRepo = o.repo.get(caminho);
     if (DO_SITE(caminho)) {
@@ -41,7 +44,7 @@ export function planejarAtualizacao(o: { repo: Map<string, string>; novo: Record
     if (!o.base) {
       if (!SEM_BASE.has(caminho)) plano.mudar.push(caminho);
       else if (noRepo) plano.mantidos.push(caminho);
-    } else if (noRepo === o.base[caminho]) plano.mudar.push(caminho);
+    } else if (doNucleo(caminho, noRepo)) plano.mudar.push(caminho);
     else plano.mantidos.push(caminho);
   }
   if (o.base)
@@ -49,7 +52,7 @@ export function planejarAtualizacao(o: { repo: Map<string, string>; novo: Record
       if (caminho in o.novo || DO_SITE(caminho)) continue;
       const noRepo = o.repo.get(caminho);
       if (noRepo === undefined) continue;
-      if (noRepo === sha) plano.apagar.push(caminho);
+      if (doNucleo(caminho, noRepo)) plano.apagar.push(caminho);
       else plano.mantidos.push(caminho);
     }
   return plano;
@@ -183,7 +186,18 @@ export async function atualizarPeloGitHub(o: { gh: ApiGitHub; repo: string; baix
   if (!pacote?.arquivos) throw new Error("Esta versão não traz o pacote para a Cloudflare.");
   const base = await listaDaInstalada(o.baixar, o.chaves, o.instalada);
   const lido = await lerRepositorio(o.gh, o.repo);
-  const plano = planejarAtualizacao({ repo: lido.arvore, novo: pacote.arquivos, base });
+  // A versão escrita na cópia pode estar à frente da que está no ar (publicação anterior que falhou).
+  const outrasBases: Record<string, string>[] = [];
+  const shaVersao = lido.arvore.get("worker/versao.ts");
+  if (shaVersao) {
+    const blob = await o.gh("GET", `/repos/${o.repo}/git/blobs/${shaVersao}`);
+    const naCopia = atob(String(blob.content).replace(/\s/g, "")).match(/"(\d+\.\d+\.\d+)"/)?.[1];
+    if (naCopia && naCopia !== o.instalada && naCopia !== c.nova.versao) {
+      const l = await listaDaInstalada(o.baixar, o.chaves, naCopia);
+      if (l) outrasBases.push(l);
+    }
+  }
+  const plano = planejarAtualizacao({ repo: lido.arvore, novo: pacote.arquivos, base, outrasBases });
   const mudar: Record<string, Uint8Array> = {};
   // package.json personalizado (nome e versão do site) com dependências novas no núcleo: mescla em vez de manter,
   // senão ele desencontra do pnpm-lock.yaml novo e a publicação da Cloudflare falha.
