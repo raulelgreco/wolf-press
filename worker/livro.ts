@@ -2,7 +2,7 @@
  * Livro final de uma chamada em Word: folha de rosto, sumário (atualiza ao abrir), nota dos organizadores, prefácio
  * e os capítulos na ordem escolhida, com notas de rodapé renumeradas no livro todo.
  * Os capítulos vêm do HTML de leitura (docxParaHtml): o mesmo formato que o leitor entende.
- * shortcut: imagens dos textos originais não entram (o leitor também não as lê); trocar se os textos reais tiverem figuras.
+ * Limite conhecido: imagens dos textos originais não entram (o leitor também não as lê); trocar se os textos reais tiverem figuras.
  */
 import { zipSync } from "fflate";
 

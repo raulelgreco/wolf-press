@@ -51,7 +51,7 @@ export async function gerarResumo(env: Env, id: string, f: AiFetch = fetch): Pro
 
 /** A matéria como a IA a recebe, entre marcas, para nunca confundir o texto com ordens. */
 export const textoDaMateria = (p: { title: string; excerpt: string; body: string }) =>
-  // shortcut: manda só o começo de textos muito longos; resumo e ficha não precisam do resto.
+  // Limite conhecido: manda só o começo de textos muito longos; resumo e ficha não precisam do resto.
   `<materia>\nTítulo: ${p.title}\nResumo do autor: ${p.excerpt}\n\n${p.body.slice(0, 20_000)}\n</materia>`;
 
 /**

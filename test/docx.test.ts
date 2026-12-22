@@ -53,6 +53,17 @@ describe("Word para leitura", () => {
     expect(ehDocx(strToU8("%PDF-1.4 ..."))).toBe(false);
     expect(ehDocx(zipSync({ "a.txt": strToU8("oi") }))).toBe(false);
   });
+
+  it("recusa Word forjado: entrada sem compressão que declara tamanho menor que o real", () => {
+    const z = zipSync({ "word/document.xml": strToU8(`<w:document ${W}><w:body>${p(r("x".repeat(4096)))}</w:body></w:document>`) }, { level: 0 }) as Uint8Array<ArrayBuffer>;
+    expect(ehDocx(z)).toBe(true);
+    const dv = new DataView(z.buffer);
+    let i = z.length - 22;
+    while (dv.getUint32(i, true) !== 0x02014b50) i--;
+    dv.setUint32(i + 24, 1, true); // índice do zip passa a dizer "1 byte"
+    expect(ehDocx(z)).toBe(false);
+    expect(() => comentarDocx(z, [], "2026-01-01")).toThrow();
+  });
 });
 
 describe("Word devolvido com grifos e comentários", () => {

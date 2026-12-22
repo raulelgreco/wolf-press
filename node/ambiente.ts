@@ -49,7 +49,7 @@ export const assetsDe = (cliente: string) => ({
 export function instalarGlobais() {
   const g = globalThis as Record<string, unknown>;
   g.HTMLRewriter = ReescritorHtml;
-  // shortcut: sem cache (o catálogo de fontes é buscado a cada abertura da tela); trocar por cache em memória se pesar.
+  // Limite conhecido: sem cache (o catálogo de fontes é buscado a cada abertura da tela); trocar por cache em memória se pesar.
   g.caches ??= {
     open: async () => ({ match: async () => undefined, put: async () => {} }),
   };

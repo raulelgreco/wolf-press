@@ -1,16 +1,22 @@
 /**
  * Word (.docx) para HTML de leitura (chamadas para publicação). Cobre parágrafos, títulos, negrito, itálico, listas,
  * tabelas e notas de rodapé; cada bloco leva data-p (número) para os grifos do organizador acharem o lugar.
- * shortcut: lê o XML com expressões regulares (sem tabela dentro de tabela nem imagens); trocar por um leitor de XML se os textos reais pedirem.
+ * Limite conhecido: lê o XML com expressões regulares (sem tabela dentro de tabela nem imagens); trocar por um leitor de XML se os textos reais pedirem.
  */
 import { unzipSync, zipSync } from "fflate";
 
 const MAX_XML = 20_000_000; // proteção contra arquivo compactado que "explode" ao abrir
 
+/** Zip forjado: sem compressão, o tamanho declarado tem de bater com o real (senão a leitura estoura a memória). */
+const entradaHonesta = (f: { compression: number; size: number; originalSize: number }) => {
+  if (f.compression === 0 && f.size !== f.originalSize) throw new Error("arquivo Word inválido");
+  return true;
+};
+
 function abrir(bytes: Uint8Array): Record<string, Uint8Array> | null {
   if (bytes[0] !== 0x50 || bytes[1] !== 0x4b) return null;
   try {
-    const arq = unzipSync(bytes, { filter: (f) => (f.name === "word/document.xml" || f.name === "word/footnotes.xml") && f.originalSize <= MAX_XML });
+    const arq = unzipSync(bytes, { filter: (f) => entradaHonesta(f) && (f.name === "word/document.xml" || f.name === "word/footnotes.xml") && f.originalSize <= MAX_XML });
     return arq["word/document.xml"] ? arq : null;
   } catch {
     return null;
@@ -219,7 +225,8 @@ const lerZip = (bytes: Uint8Array) => {
   let total = 0;
   return unzipSync(bytes, {
     filter: (f) => {
-      total += f.originalSize;
+      entradaHonesta(f);
+      total += Math.max(f.size, f.originalSize);
       if (total > 100_000_000) throw new Error("arquivo grande demais");
       return true;
     },

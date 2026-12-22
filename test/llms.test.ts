@@ -85,3 +85,16 @@ describe("velocidade da página inicial", () => {
     expect(html).not.toContain("capa-velha");
   });
 });
+
+describe("security.txt", () => {
+  it("diz a quem avisar uma falha, com o e-mail público do site; sem e-mail, não existe", async () => {
+    expect((await SELF.fetch("https://site.test/.well-known/security.txt")).status).toBe(404);
+    await env.DB.prepare("UPDATE pages SET data = json_set(data, '$.email', 'contato@exemplo.com.br') WHERE key = 'site'").run();
+    const r = await SELF.fetch("https://site.test/.well-known/security.txt");
+    expect(r.status).toBe(200);
+    const t = await r.text();
+    expect(t).toContain("Contact: mailto:contato@exemplo.com.br");
+    expect(t).toMatch(/Expires: \d{4}-\d{2}-\d{2}T/);
+    expect(t).toContain("Canonical: https://exemplo.com.br/.well-known/security.txt");
+  });
+});

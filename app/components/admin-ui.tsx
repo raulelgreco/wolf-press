@@ -50,7 +50,7 @@ export function Avisos({ children }: { children: ReactNode }) {
 }
 
 /** Mensagem legível de qualquer erro da API. */
-// shortcut: mensagens do servidor ficam em português; traduzir quando a API aceitar o idioma.
+// Limite conhecido: mensagens do servidor ficam em português; traduzir quando a API aceitar o idioma.
 export const msgErro = (e: unknown) => (e instanceof ApiError ? e.message : textosAtuais().erroSalvar);
 
 // ---------- campos ----------

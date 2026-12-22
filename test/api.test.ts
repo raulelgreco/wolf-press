@@ -27,6 +27,15 @@ describe("painel", () => {
     expect((await api("/admin/posts")).status).toBe(401);
   });
 
+  it("muitas senhas erradas para o mesmo e-mail, de endereços diferentes, travam aquele e-mail por um tempo", async () => {
+    const tenta = (n: number, password: string) =>
+      api("/auth/login", { method: "POST", headers: { "cf-connecting-ip": `10.0.${Math.floor(n / 250)}.${n % 250}` }, body: JSON.stringify({ email: "admin@teste.dev", password }) });
+    await env.DB.prepare("DELETE FROM hits").run(); // erros de outros testes deste arquivo não contam
+    for (let n = 0; n < 30; n++) expect((await tenta(n, "errada")).status).toBe(401);
+    expect((await tenta(99, "senha-de-teste-123")).status).toBe(429);
+    await env.DB.prepare("DELETE FROM hits").run(); // destrava para os próximos testes
+  });
+
   it("recusa gravação vinda de outro site", async () => {
     const cookie = await login();
     const r = await api("/admin/posts", {

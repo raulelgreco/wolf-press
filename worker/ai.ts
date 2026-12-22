@@ -52,7 +52,7 @@ export function classify(status: number): Exclude<AiTestResult, { ok: true }>["e
 
 /**
  * Z.ai não tem rota de lista de modelos: o painel oferece os do catálogo (grátis primeiro).
- * shortcut: lista fixa, atualizar quando o Z.ai lançar ou aposentar modelos.
+ * Limite conhecido: lista fixa, atualizar quando o Z.ai lançar ou aposentar modelos.
  */
 const ZAI_MODELS = ["glm-4.7-flash", "glm-4.5-flash", "glm-5.3-flash", "glm-5.3", "glm-4.6"] as const;
 

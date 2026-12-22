@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { IDIOMAS, LOCALE, TEXTOS, idiomaInicial, type Idioma, type Textos } from "./textos";
 
-// shortcut: escolha guardada por navegador, não por pessoa; passa para a tabela de usuários na leva 4.
+// Limite conhecido: escolha guardada por navegador, não por pessoa; passa para a tabela de usuários na leva 4.
 const CHAVE = "painel:idioma";
 
 type Ctx = { t: Textos; idioma: Idioma; mudar: (i: Idioma) => void; data: (iso: string, o?: Intl.DateTimeFormatOptions) => string; numero: (n: number) => string };

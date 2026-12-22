@@ -1,7 +1,7 @@
 /**
  * Reescritor de HTML da tomada Node: imita o HTMLRewriter da Cloudflare só no que worker/seo.ts usa
  * (seletor por nome de etiqueta ou "etiqueta[atrib="valor"]"; setAttribute, removeAttribute, append com html).
- * shortcut: trabalha sobre o texto inteiro da página (index.html pequeno) e só acha etiquetas de abertura fora de <script>;
+ * Limite conhecido: trabalha sobre o texto inteiro da página (index.html pequeno) e só acha etiquetas de abertura fora de <script>;
  * se as regras crescerem (seletores compostos, texto), trocar por um analisador de HTML de verdade.
  */
 type Elemento = {

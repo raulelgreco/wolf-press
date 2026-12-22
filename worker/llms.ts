@@ -153,3 +153,15 @@ export async function materiaMd(env: Env, base: string, slug: string) {
   l.push("## Texto", "", p.body.replace(/\]\(\/api\/media\//g, `](${base}/api/media/`));
   return md(l.join("\n") + "\n");
 }
+
+/** /.well-known/security.txt (RFC 9116): a quem avisar uma falha de segurança. Só existe com o e-mail público do site. */
+export async function securityTxt(env: Env, base: string) {
+  const s = (await site(env.DB, "pt")) as { email?: string };
+  const email = (s.email ?? "").trim();
+  if (!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(email)) return null;
+  const expira = new Date(Date.now() + 365 * 86_400_000).toISOString().slice(0, 19) + "Z";
+  return new Response(
+    [`Contact: mailto:${email}`, `Expires: ${expira}`, "Preferred-Languages: pt, en", `Canonical: ${base}/.well-known/security.txt`, ""].join("\n"),
+    { headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "public, max-age=86400" } },
+  );
+}

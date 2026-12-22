@@ -1,5 +1,5 @@
 // Área do autor (chamadas para publicação): /conta/entrar (Google ou e-mail e senha; cadastro e "esqueci a senha") e /conta (minha área).
-// shortcut: textos só em português; traduzir quando alguma editora abrir chamadas em outro idioma.
+// Limite conhecido: textos só em português; traduzir quando alguma editora abrir chamadas em outro idioma.
 import { useState, type FormEvent } from "react";
 import { Link, redirect, useNavigate, useRevalidator } from "react-router";
 import type { Route } from "./+types/conta";

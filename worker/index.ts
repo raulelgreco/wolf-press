@@ -5,7 +5,7 @@ import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { z } from "zod";
 import { b64url } from "./b64";
 import { detectImage, MAX_IMAGE_BYTES } from "./image";
-import { hashPassword, verifyPassword } from "./password";
+import { DUMMY_HASH, hashPassword, verifyPassword } from "./password";
 import { entrar, usuarioDaSessao } from "./usuarios";
 import { InstalarInput, instalacaoPendente, instalar } from "./instalar";
 import { CHAVES_PUBLICAS, compararVersoes, consultarAtualizacao, ENDERECO_VERSAO } from "./versoes";
@@ -15,7 +15,7 @@ import { VERSAO_INSTALADA } from "./versao";
 import { importKek, open, seal } from "./aead";
 import { PROVIDERS, testConnection, type AiProvider } from "./ai";
 import { aplicar, invalidar, pendentes, rodarPendentes, traduzirTudo, type Kind as TKind } from "./traducao";
-import { fichasPendentes, llmsTxt, materiaMd } from "./llms";
+import { fichasPendentes, llmsTxt, materiaMd, securityTxt } from "./llms";
 import { resumirETraduzir, resumosPendentes } from "./resumo";
 import { enviarSmtp, montarMensagem } from "./email";
 import { paginaComSeo, robots, sitemap } from "./seo";
@@ -69,6 +69,20 @@ async function limited(c: Ctx, kind: string, max: number, windowMs: number) {
   ]);
   return ((conta?.results[0] as { n: number } | undefined)?.n ?? 0) > max;
 }
+
+/**
+ * Senhas erradas por e-mail (o limite por endereço não pega quem tenta de muitos endereços). Guarda só o
+ * SHA-256 do e-mail. Limite alto de propósito: trava o ataque sem deixar fácil trancar o dono para fora.
+ */
+const MAX_ERROS_EMAIL = 30;
+const chaveDoEmail = async (email: string) => `email:${await sha256(email.trim().toLowerCase())}`;
+async function emailTravado(c: Ctx, kind: string, email: string) {
+  const r = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM hits WHERE kind = ? AND ip = ? AND at > ?").bind(kind, await chaveDoEmail(email), ago(60 * 60_000)).first<{ n: number }>();
+  return (r?.n ?? 0) >= MAX_ERROS_EMAIL;
+}
+const anotarErro = async (c: Ctx, kind: string, email: string) =>
+  c.env.DB.prepare("INSERT INTO hits (kind, ip, at) VALUES (?, ?, ?)").bind(kind, await chaveDoEmail(email), now()).run();
+const limparErros = async (c: Ctx, kind: string, email: string) => c.env.DB.prepare("DELETE FROM hits WHERE kind = ? AND ip = ?").bind(kind, await chaveDoEmail(email)).run();
 
 // ---------- linhas do banco → JSON público ----------
 type PostRow = {
@@ -223,7 +237,7 @@ app.get("/posts/:slug", async (c) => {
     .bind(c.req.param("slug"), now())
     .first<PostRow>();
   if (!r) return fail(c, 404, "Matéria não encontrada");
-  // shortcut: conta toda abertura (sem filtrar robôs/repetições); bom o bastante para ordenar "Mais lidas".
+  // Limite conhecido: conta toda abertura (sem filtrar robôs/repetições); bom o bastante para ordenar "Mais lidas".
   c.executionCtx.waitUntil(c.env.DB.prepare("UPDATE posts SET views = views + 1 WHERE id = ?").bind(r.id).run());
   const [t] = await aplicar(c.env.DB, "post", c.req.query("lang"), [r], (x) => x.id);
   return c.json(post(t ?? r));
@@ -486,8 +500,15 @@ app.post("/conta/login", async (c) => {
   const d = await body(c, z.object({ email: z.string().trim().toLowerCase().max(200), senha: z.string().min(1).max(200) }));
   if (d instanceof Response) return d;
   if (await limited(c, "conta-login", 8, 15 * 60_000)) return fail(c, 429, "Muitas tentativas. Espere 15 minutos.");
+  if (await emailTravado(c, "conta-email", d.email)) return fail(c, 429, "Muitas tentativas para este e-mail. Espere uma hora e tente de novo.");
   const k = await c.env.DB.prepare("SELECT id, senha_hash, confirmado FROM contas WHERE email = ?").bind(d.email).first<{ id: string; senha_hash: string | null; confirmado: number }>();
-  if (!k?.senha_hash || !(await verifyPassword(d.senha, k.senha_hash))) return fail(c, 401, "E-mail ou senha incorretos");
+  // Sempre confere um hash (mesmo sem conta), para o tempo de resposta não revelar quais e-mails estão cadastrados.
+  const senhaOk = await verifyPassword(d.senha, k?.senha_hash ?? DUMMY_HASH);
+  if (!k?.senha_hash || !senhaOk) {
+    await anotarErro(c, "conta-email", d.email);
+    return fail(c, 401, "E-mail ou senha incorretos");
+  }
+  await limparErros(c, "conta-email", d.email);
   if (!k.confirmado) {
     await enviarConfirmacao(c, d.email);
     return fail(c, 403, "Confirme o seu e-mail: mandamos o link de novo.");
@@ -1157,8 +1178,13 @@ app.post("/auth/login", async (c) => {
   if (data instanceof Response) return data;
   if (await limited(c, "login", 5, 15 * 60_000))
     return fail(c, 429, "Muitas tentativas. Espere 15 minutos e tente de novo.");
+  if (await emailTravado(c, "login-email", data.email)) return fail(c, 429, "Muitas tentativas para este e-mail. Espere uma hora e tente de novo.");
   const usuario = await entrar(c.env.DB, c.env, data.email, data.password);
-  if (!usuario) return fail(c, 401, "E-mail ou senha incorretos");
+  if (!usuario) {
+    await anotarErro(c, "login-email", data.email);
+    return fail(c, 401, "E-mail ou senha incorretos");
+  }
+  await limparErros(c, "login-email", data.email);
   await c.env.DB.prepare("DELETE FROM hits WHERE kind = 'login' AND ip = ?").bind(ip(c)).run();
   await c.env.DB.prepare("DELETE FROM sessions WHERE expires_at < ?").bind(now()).run();
   const token = newToken();
@@ -1639,7 +1665,7 @@ app.get("/paginas/:slug", async (c) => {
   return c.json({ pagina: await paginaTraduzida(db, lang, r), itens: (await aplicar(db, "item", lang, results, (x) => x.id)).map(itemPublico), arquivos });
 });
 // Busca do site nas páginas e nos itens publicados (as matérias continuam em /posts?q=).
-// shortcut: procura só no texto original (português), não nas traduções; trocar se a busca em outros idiomas for pedida.
+// Limite conhecido: procura só no texto original (português), não nas traduções; trocar se a busca em outros idiomas for pedida.
 app.get("/busca", async (c) => {
   const q = (c.req.query("q") ?? "").trim().slice(0, 80);
   if (!q) return c.json({ paginas: [], itens: [] });
@@ -2296,6 +2322,7 @@ async function rotear(req: Request, env: Env, ctx: ExecutionContext, url: URL): 
     if (url.pathname === "/robots.txt") return robots(base, !!env.ESCONDER_DOS_BUSCADORES);
     // Versões para as IAs (worker/llms.ts); somem junto com o site quando ele está escondido dos buscadores.
     if (url.pathname === "/llms.txt" && !env.ESCONDER_DOS_BUSCADORES) return llmsTxt(env, base);
+    if (url.pathname === "/.well-known/security.txt") return (await securityTxt(env, base)) ?? new Response("Não encontrado.", { status: 404 });
     const md = url.pathname.match(/^\/materias\/([a-z0-9-]+)\.md$/);
     if (md && !env.ESCONDER_DOS_BUSCADORES) return (await materiaMd(env, base, md[1]!)) ?? new Response("Não encontrada.", { status: 404 });
     // Endereço que mudou (página renomeada ou /artigos → /publicacoes): leva ao novo, no mesmo idioma.
