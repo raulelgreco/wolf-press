@@ -98,3 +98,14 @@ describe("security.txt", () => {
     expect(t).toContain("Canonical: https://exemplo.com.br/.well-known/security.txt");
   });
 });
+
+describe("endereços antigos do WordPress", () => {
+  it("?cat=, ?p=, ?page_id= e parecidos mandam de vez para o mesmo endereço sem eles", async () => {
+    for (const q of ["?cat=25", "?p=1", "?page_id=3449", "?tag=food", "?cat=25&paged=2"]) {
+      const r = await SELF.fetch(`https://site.test/${q}`, { redirect: "manual" });
+      expect(r.status, q).toBe(301);
+      expect(new URL(r.headers.get("location")!, "https://site.test").search, q).toBe("");
+    }
+    expect((await SELF.fetch("https://site.test/?pagamento=retorno", { redirect: "manual" })).status).toBe(200);
+  });
+});

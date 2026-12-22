@@ -2323,6 +2323,13 @@ async function rotear(req: Request, env: Env, ctx: ExecutionContext, url: URL): 
     // Versões para as IAs (worker/llms.ts); somem junto com o site quando ele está escondido dos buscadores.
     if (url.pathname === "/llms.txt" && !env.ESCONDER_DOS_BUSCADORES) return llmsTxt(env, base);
     if (url.pathname === "/.well-known/security.txt") return (await securityTxt(env, base)) ?? new Response("Não encontrado.", { status: 404 });
+    // Endereços de um WordPress que existia antes no domínio (?cat=25, ?p=1...): redireciona de vez, para os buscadores esquecerem as páginas velhas.
+    const WP = ["p", "cat", "page_id", "tag", "paged", "attachment_id", "author", "m", "feed", "preview"];
+    if (!url.pathname.startsWith("/api/") && WP.some((k) => url.searchParams.has(k))) {
+      const limpo = new URL(url);
+      for (const k of WP) limpo.searchParams.delete(k);
+      return Response.redirect(limpo.toString(), 301);
+    }
     const md = url.pathname.match(/^\/materias\/([a-z0-9-]+)\.md$/);
     if (md && !env.ESCONDER_DOS_BUSCADORES) return (await materiaMd(env, base, md[1]!)) ?? new Response("Não encontrada.", { status: 404 });
     // Endereço que mudou (página renomeada ou /artigos → /publicacoes): leva ao novo, no mesmo idioma.
