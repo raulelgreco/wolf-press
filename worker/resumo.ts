@@ -74,6 +74,8 @@ export async function perguntarIa<T>(env: Env, sistema: string, user: string, ma
     const r = await generate(f, c.provider, key, c.model, sistema, user, { maxTokens, timeoutMs: 60_000 });
     const v = r.ok ? limpar(r.text) : null;
     if (v) return v;
+    // Só o motivo e o tamanho, nunca o texto: ajuda a ver resposta cortada ou erro do provedor.
+    console.warn(`IA ${c.provider}/${c.model}: ${r.ok ? `resposta recusada (${r.text.length} caracteres)` : "falhou"}`);
   }
   return null;
 }

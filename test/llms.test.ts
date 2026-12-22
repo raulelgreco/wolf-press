@@ -18,6 +18,9 @@ describe("ficha da IA", () => {
     expect(limparFicha(JSON.stringify(FICHA))).toEqual(FICHA);
     expect(limparFicha("```json\n" + JSON.stringify(FICHA) + "\n```")).toEqual(FICHA);
     expect(limparFicha("não é JSON")).toBeNull();
+    // Texto em volta do JSON (alguns modelos explicam antes) não derruba a ficha; JSON cortado pela metade, sim.
+    expect(limparFicha("Aqui está a ficha:\n" + JSON.stringify(FICHA) + "\nEspero ter ajudado.")).toEqual(FICHA);
+    expect(limparFicha(JSON.stringify(FICHA).slice(0, 80))).toBeNull();
     expect(limparFicha(JSON.stringify({ ...FICHA, pontos: ["só um"] }))).toBeNull();
     // Marcação que mudaria o arquivo Markdown (link, HTML) é descartada.
     expect(limparFicha(JSON.stringify({ ...FICHA, sobre: "Veja <script>x</script> agora" }))).toBeNull();
