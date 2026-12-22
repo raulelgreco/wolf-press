@@ -96,6 +96,11 @@ describe("níveis atribuídos no painel", () => {
     expect((await api("/admin/paginas", { headers: { cookie: bia } })).status).toBe(200);
     expect((await api("/admin/contas", { headers: { cookie: bia } })).status).toBe(403);
     expect((await api(`/admin/contas/${idBia}`, { method: "PUT", headers: { cookie: bia }, json: { papel: "admin" } })).status).toBe(403);
+    // Configurações (e-mail dos avisos, aparência, idiomas, menus...) são só do administrador; ler continua liberado.
+    expect((await api("/admin/config", { headers: { cookie: bia } })).status).toBe(200);
+    expect((await api("/admin/config/contas", { method: "PUT", headers: { cookie: bia }, json: { ativo: false } })).status).toBe(403);
+    expect((await api("/admin/config/email", { method: "PUT", headers: { cookie: bia }, json: {} })).status).toBe(403);
+    expect((await api("/admin/pages/site", { method: "PUT", headers: { cookie: bia }, json: {} })).status).toBe(403);
     const o = await (await api("/conta/organizacao", { headers: { cookie: bia } })).json<{ id: string }[]>();
     expect(o.map((x) => x.id)).toContain("cniv");
     await api(`/admin/contas/${idBia}`, { method: "PUT", headers: { cookie: admin }, json: { papel: "admin" } });

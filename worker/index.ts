@@ -1204,11 +1204,12 @@ app.post("/auth/logout-all", async (c) => {
 });
 
 // Editor cuida do conteúdo; níveis, atualizações, e-mail, IA, temas, fontes e configurações são só do admin.
+// O editor cuida do conteúdo; sistema, cadastros e configurações (inclusive as gerais, em pages/site) são do administrador.
 const SO_ADMIN = /^\/api\/admin\/(contas|atualizacoes|email-servidor|ai|demo|github|temas|fontes)(\/|$)/;
 const requireAdmin: MiddlewareHandler<AppEnv> = async (c, next) => {
   const papel = await papelNoPainel(c);
   if (!papel) return fail(c, 401, "Entre no painel para continuar");
-  if (papel === "editor" && (SO_ADMIN.test(c.req.path) || (c.req.path === "/api/admin/config" && c.req.method !== "GET"))) return fail(c, 403, "Só o administrador pode fazer isso");
+  if (papel === "editor" && (SO_ADMIN.test(c.req.path) || (/^\/api\/admin\/(config(\/|$)|pages\/site$)/.test(c.req.path) && c.req.method !== "GET"))) return fail(c, 403, "Só o administrador pode fazer isso");
   return next();
 };
 app.use("/admin/*", requireAdmin);
