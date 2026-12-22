@@ -624,13 +624,43 @@
 }
 
 /* Aviso do painel. */
+/* Avisos do painel (estilo Sonner): os mais antigos recuam um pouco; a saída é mais rápida que a entrada. */
 .aviso {
+  transform: scale(calc(1 - var(--atras, 0) * 0.04));
+  opacity: calc(1 - var(--atras, 0) * 0.15);
+  transform-origin: bottom right;
   transition:
-    opacity 250ms var(--ease-out),
-    transform 250ms var(--ease-out);
+    opacity 400ms ease,
+    transform 400ms ease;
   @starting-style {
     opacity: 0;
-    transform: translateY(8px);
+    transform: translateY(100%);
+  }
+}
+.aviso[data-saindo] {
+  opacity: 0;
+  transform: translateX(16px) scale(0.98);
+  transition-duration: 200ms;
+}
+.aviso-icone {
+  animation: aviso-icone 300ms 120ms cubic-bezier(0.23, 1, 0.32, 1) both;
+}
+@keyframes aviso-icone {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .aviso,
+  .aviso[data-saindo] {
+    transform: none;
+    @starting-style {
+      transform: none;
+    }
+  }
+  .aviso-icone {
+    animation: none;
   }
 }
 

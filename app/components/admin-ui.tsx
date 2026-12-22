@@ -1,6 +1,6 @@
 /** Peças do painel: densas e rápidas, quase sem animação (é uma ferramenta de uso frequente). */
 import { CONFIG_PADRAO } from "../config-padrao";
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { api, ApiError, mediaUrl, SEO_VAZIO, type Seo, type SiteData } from "../api";
 import { Markdown } from "../markdown";
 import { FORMATOS, formatar, type Fmt } from "../editor-formatos";
@@ -10,25 +10,56 @@ import { TEXTOS, type Textos } from "../admin/textos";
 // ---------- aviso (toast) ----------
 type Acao = { rotulo: string; fazer: () => void };
 type Opcoes = { erro?: boolean; acao?: Acao };
-type Aviso = { id: number; texto: string; erro: boolean; acao?: Acao };
+type Aviso = { id: number; texto: string; erro: boolean; acao?: Acao; saindo?: boolean };
 const AvisoCtx = createContext<(texto: string, opcoes?: Opcoes) => void>(() => {});
 export const useAviso = () => useContext(AvisoCtx);
 
-/** Avisos no canto da tela. Com ação (Ver matéria, Desfazer), ficam 6 s, como os do WordPress. */
+/**
+ * Avisos no canto da tela, empilhados como no Sonner: entram de baixo, saem depressa, e o tempo para enquanto
+ * o mouse está em cima (dá para ler com calma). Com ação (Ver matéria, Desfazer), ficam 6 s, como os do WordPress.
+ */
 export function Avisos({ children }: { children: ReactNode }) {
   const [lista, setLista] = useState<Aviso[]>([]);
-  const fechar = (id: number) => setLista((l) => l.filter((a) => a.id !== id));
-  const avisar = useCallback((texto: string, { erro = false, acao }: Opcoes = {}) => {
-    const id = Date.now() + Math.random();
-    setLista((l) => [...l, { id, texto, erro, acao }]);
-    setTimeout(() => fechar(id), erro || acao ? 6000 : 2800);
+  const parado = useRef(false);
+  const fechar = useCallback((id: number) => {
+    setLista((l) => l.map((a) => (a.id === id ? { ...a, saindo: true } : a)));
+    setTimeout(() => setLista((l) => l.filter((a) => a.id !== id)), 200);
   }, []);
+  const vencer = useCallback(
+    (id: number, ms: number) => {
+      const tentar = () => (parado.current ? setTimeout(tentar, 500) : fechar(id));
+      setTimeout(tentar, ms);
+    },
+    [fechar],
+  );
+  const avisar = useCallback(
+    (texto: string, { erro = false, acao }: Opcoes = {}) => {
+      const id = Date.now() + Math.random();
+      setLista((l) => [...l.slice(-3), { id, texto, erro, acao }]);
+      vencer(id, erro || acao ? 6000 : 2800);
+    },
+    [vencer],
+  );
+  const visiveis = lista.filter((a) => !a.saindo).length;
   return (
     <AvisoCtx.Provider value={avisar}>
       {children}
-      <div aria-live="polite" className="fixed bottom-5 right-5 z-50 grid gap-2">
-        {lista.map((a) => (
-          <p key={a.id} className={`aviso flex items-center gap-3 rounded-xl px-4 py-3 text-sm font-medium shadow-2xl ${a.erro ? "bg-[#f3c7bd] text-terra-escura" : "bg-terra-escura text-papel"}`}>
+      <div
+        aria-live="polite"
+        className="fixed bottom-5 right-5 z-50 grid justify-items-end gap-2"
+        onMouseEnter={() => (parado.current = true)}
+        onMouseLeave={() => (parado.current = false)}
+      >
+        {lista.map((a, i) => (
+          <p
+            key={a.id}
+            data-saindo={a.saindo || undefined}
+            style={{ "--atras": Math.max(0, visiveis - 1 - i) } as CSSProperties}
+            className={`aviso flex items-center gap-3 rounded-xl px-4 py-3 text-sm font-medium shadow-2xl ${a.erro ? "bg-[#f3c7bd] text-terra-escura" : "bg-terra-escura text-papel"}`}
+          >
+            <span aria-hidden="true" className={`aviso-icone grid size-5 shrink-0 place-items-center rounded-full text-[11px] font-bold ${a.erro ? "bg-[#b3402e] text-white" : "bg-lima text-terra-escura"}`}>
+              {a.erro ? "!" : "✓"}
+            </span>
             {a.texto}
             {a.acao && (
               <button

@@ -217,6 +217,7 @@ export function tags(meta: Meta, base: string, lang: Lang, resto: string, site: 
   ];
   if (img) t.push(`<meta data-seo property="og:image" content="${esc(img)}">`, `<meta data-seo name="twitter:image" content="${esc(img)}">`);
   if (meta.preload) t.push(`<link data-seo rel="preload" as="image" fetchpriority="high" href="/api/media/${esc(meta.preload)}">`);
+  t.push(`<link data-seo rel="alternate" type="application/rss+xml" title="RSS" href="${esc(base)}/feed.xml">`);
   if (meta.markdown) t.push(`<link data-seo rel="alternate" type="text/markdown" href="${esc(base + meta.markdown)}">`);
   if (meta.publicado) t.push(`<meta data-seo property="article:published_time" content="${esc(meta.publicado)}">`);
   if (meta.alterado && meta.type === "article") t.push(`<meta data-seo property="article:modified_time" content="${esc(meta.alterado)}">`);

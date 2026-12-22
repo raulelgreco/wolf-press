@@ -15,7 +15,8 @@ import { VERSAO_INSTALADA } from "./versao";
 import { importKek, open, seal } from "./aead";
 import { PROVIDERS, testConnection, type AiProvider } from "./ai";
 import { aplicar, invalidar, pendentes, rodarPendentes, traduzirTudo, type Kind as TKind } from "./traducao";
-import { fichasPendentes, llmsTxt, materiaMd, securityTxt } from "./llms";
+import { feedXml, fichasPendentes, llmsTxt, materiaMd, securityTxt } from "./llms";
+import { avisarIndexNow, chaveIndexNow } from "./indexnow";
 import { resumirETraduzir, resumosPendentes } from "./resumo";
 import { enviarSmtp, montarMensagem } from "./email";
 import { paginaComSeo, robots, sitemap } from "./seo";
@@ -1192,8 +1193,20 @@ app.post("/auth/login", async (c) => {
     .bind(await sha256(token), new Date(Date.now() + 14 * DAY).toISOString(), usuario.id)
     .run();
   setCookie(c, SESSION, token, { path: "/", secure: true, httpOnly: true, sameSite: "Lax", maxAge: 14 * 86_400 });
+  // Aparelho sem a marca: avisa o dono por e-mail (se foi outra pessoa, ele fica sabendo na hora) e marca este aparelho.
+  if (!/^[A-Za-z0-9_-]{20,}$/.test(getCookie(c, APARELHO) ?? "")) {
+    setCookie(c, APARELHO, newToken(), { path: "/", secure: true, httpOnly: true, sameSite: "Lax", maxAge: 400 * 86_400 });
+    const cf = (c.req.raw as { cf?: { city?: string; country?: string } }).cf;
+    const onde = [cf?.city, cf?.country].filter(Boolean).join(", ") || "local desconhecido";
+    const quando = new Date().toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" });
+    c.executionCtx.waitUntil(
+      enviarEmail(c, usuario.email, "Entrada no painel por um aparelho novo", `Alguém entrou no painel do site com o seu e-mail em ${quando} (horário de Brasília), de ${onde}.\nNavegador: ${(c.req.header("user-agent") ?? "").slice(0, 160)}\n\nSe foi você, ignore. Se não foi, troque a senha e use "Sair de todos os aparelhos" no painel.`).catch(() => {}),
+    );
+  }
   return c.json({ ok: true });
 });
+
+const APARELHO = "__Host-wp_aparelho";
 
 const hasSession = (c: Ctx) => sessaoValida(c.env.DB, getCookie(c, SESSION));
 /** Quem entra no painel: o administrador do sistema (login do painel) ou um cadastrado com nível editor ou admin. */
@@ -1446,6 +1459,7 @@ async function savePost(c: Ctx, id: string | null) {
   await c.env.DB.prepare("UPDATE posts SET resumo_ia = NULL, resumo_tentativas = 0 WHERE id = ?").bind(newId).run();
   await invalidar(c.env.DB, "post", newId);
   c.executionCtx.waitUntil(resumirETraduzir(c.env, newId).catch((e) => console.error(e)));
+  if (d.published) c.executionCtx.waitUntil(avisarIndexNow(c.env, enderecoDoSite(c), [`${enderecoDoSite(c)}/materias/${d.slug}`]));
   return c.json({ id: newId }, id ? 200 : 201);
 }
 app.post("/admin/posts", (c) => savePost(c, null));
@@ -2322,6 +2336,10 @@ async function rotear(req: Request, env: Env, ctx: ExecutionContext, url: URL): 
     if (url.pathname === "/robots.txt") return robots(base, !!env.ESCONDER_DOS_BUSCADORES);
     // Versões para as IAs (worker/llms.ts); somem junto com o site quando ele está escondido dos buscadores.
     if (url.pathname === "/llms.txt" && !env.ESCONDER_DOS_BUSCADORES) return llmsTxt(env, base);
+    if (url.pathname === "/feed" || url.pathname === "/feed/") return Response.redirect(`${base}/feed.xml`, 301);
+    if (url.pathname === "/feed.xml" && !env.ESCONDER_DOS_BUSCADORES) return feedXml(env, base);
+    const chaveIn = url.pathname.match(/^\/([a-f0-9]{32})\.txt$/);
+    if (chaveIn && chaveIn[1] === (await chaveIndexNow(env.DB, false))) return new Response(chaveIn[1], { headers: { "content-type": "text/plain; charset=utf-8" } });
     if (url.pathname === "/.well-known/security.txt") return (await securityTxt(env, base)) ?? new Response("Não encontrado.", { status: 404 });
     // Endereços de um WordPress que existia antes no domínio (?cat=25, ?p=1...): redireciona de vez, para os buscadores esquecerem as páginas velhas.
     const WP = ["p", "cat", "page_id", "tag", "paged", "attachment_id", "author", "m", "feed", "preview"];

@@ -165,3 +165,22 @@ export async function securityTxt(env: Env, base: string) {
     { headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "public, max-age=86400" } },
   );
 }
+
+const xml = (t: string) => t.replace(/[<>&'"]/g, (c) => `&#${c.charCodeAt(0)};`);
+/** /feed.xml (RSS 2.0): as 30 matérias publicadas mais recentes, para leitores de notícias, agregadores e IAs. */
+export async function feedXml(env: Env, base: string) {
+  const s = await site(env.DB, "pt");
+  const { results } = await env.DB.prepare(
+    "SELECT slug, title, excerpt, resumo_ia, seo, published_at FROM posts WHERE published = 1 AND published_at <= ? ORDER BY published_at DESC LIMIT 30",
+  )
+    .bind(new Date().toISOString())
+    .all<{ slug: string; title: string; excerpt: string; resumo_ia: string | null; seo: string; published_at: string }>();
+  const itens = results
+    .filter((p) => !naoIndexa(p.seo))
+    .map((p) => {
+      const link = `${base}/materias/${p.slug}`;
+      return `<item><title>${xml(p.title)}</title><link>${xml(link)}</link><guid isPermaLink="true">${xml(link)}</guid><pubDate>${new Date(p.published_at).toUTCString()}</pubDate><description>${xml(p.excerpt || p.resumo_ia || "")}</description></item>`;
+    });
+  const corpo = `<?xml version="1.0" encoding="UTF-8"?>\n<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom"><channel><title>${xml(s.name)}</title><link>${xml(base)}</link><description>${xml(s.tagline || s.intro || s.name)}</description><language>pt-BR</language><atom:link href="${xml(base)}/feed.xml" rel="self" type="application/rss+xml"/>${itens.join("")}</channel></rss>`;
+  return new Response(corpo, { headers: { "content-type": "application/rss+xml; charset=utf-8", "cache-control": "public, max-age=900" } });
+}
