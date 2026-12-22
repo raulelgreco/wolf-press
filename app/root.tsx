@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { isRouteErrorResponse, Links, Meta, Outlet, Scripts, ScrollRestoration, useLocation } from "react-router";
+import { AvisoVersao } from "./components/aviso-versao";
 import { comLang, DICT, langDoCaminho } from "./i18n";
 import type { Route } from "./+types/root";
 import "./styles/app.css";
@@ -27,7 +28,12 @@ export function Layout({ children }: { children: React.ReactNode }) {
 export default function App() {
   // O servidor manda título, descrição e prévias prontos (SEO); o título passa a ser cuidado pelo React a cada página.
   useEffect(() => document.querySelectorAll("title[data-seo]").forEach((e) => e.remove()), []);
-  return <Outlet />;
+  return (
+    <>
+      <Outlet />
+      <AvisoVersao />
+    </>
+  );
 }
 
 /** Tela enquanto o site carrega: só um ponto lima respirando. */
