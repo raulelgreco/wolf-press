@@ -77,7 +77,7 @@ function CampoDoForm({ it, erro }: { it: Item; erro?: string }) {
     <label className="grid gap-2">
       <span className="text-sm font-medium text-terra/80">
         {it.title}
-        {obrigatorio && <span className="text-terra/60"> ({t.campoObrigatorio})</span>}
+        {obrigatorio && <span className="text-terra/90"> ({t.campoObrigatorio})</span>}
       </span>
       {it.tipo === "paragrafo" ? (
         <textarea {...comum} rows={6} maxLength={5000} />

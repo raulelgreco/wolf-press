@@ -102,7 +102,7 @@ export default function Publicacoes({ pagina, itens: loaderData }: PropsModelo) 
           <nav aria-label={pagina.title} className="-mt-4 mb-14 flex flex-wrap gap-2">
             {grupos.map(([tipo, l]) => (
               <a key={tipo} href={`#${tipo}`} className="rounded-full bg-creme px-4 py-2 text-sm font-medium text-terra-escura transition-colors hover:bg-lima-clara">
-                {t.tiposPub[tipo]} <span className="text-terra/60">{l.length}</span>
+                {t.tiposPub[tipo]} <span className="text-terra/90">{l.length}</span>
               </a>
             ))}
           </nav>

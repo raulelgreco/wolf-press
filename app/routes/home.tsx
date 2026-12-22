@@ -63,12 +63,14 @@ function Letreiro({ posts }: { posts: Post[] }) {
   );
 }
 
-function Capa({ p, className = "", sizes }: { p: Post; className?: string; sizes?: string }) {
+// `primeira`: a foto do destaque é o maior elemento da tela; carrega antes de tudo (o servidor também a anuncia no <head>).
+function Capa({ p, className = "", sizes, primeira = false }: { p: Post; className?: string; sizes?: string; primeira?: boolean }) {
   return p.cover ? (
     <img
       src={mediaUrl(p.cover)}
       alt=""
-      loading="lazy"
+      loading={primeira ? "eager" : "lazy"}
+      fetchPriority={primeira ? "high" : undefined}
       sizes={sizes}
       className={`size-full object-cover transition-transform duration-700 ease-[var(--ease-out)] [@media(hover:hover)]:group-hover:scale-[1.04] ${className}`}
       style={{ viewTransitionName: `capa-${p.id}` }}
@@ -87,7 +89,7 @@ function Destaque({ p }: { p: Post }) {
     <article className="group relative lg:col-span-7">
       <Link to={to(`/materias/${p.slug}`)} viewTransition className="block h-full overflow-hidden rounded-[1.75rem] transition-transform duration-200 ease-[var(--ease-out)] active:scale-[0.99]">
         <div className="revelar relative h-full min-h-[22rem] sm:min-h-[28rem] lg:min-h-[36rem]" style={d(80)}>
-          <Capa p={p} className="absolute inset-0" />
+          <Capa p={p} className="absolute inset-0" primeira />
           <div aria-hidden className="absolute inset-0 bg-gradient-to-t from-terra-escura/90 via-terra-escura/30 to-transparent" />
           <div className="absolute inset-x-0 bottom-0 p-6 sm:p-9">
             <p className="surgir inline-block rounded-full bg-lima px-3 py-1 text-sm font-semibold text-terra-escura" style={d(450)}>

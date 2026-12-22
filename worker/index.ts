@@ -15,6 +15,7 @@ import { VERSAO_INSTALADA } from "./versao";
 import { importKek, open, seal } from "./aead";
 import { PROVIDERS, testConnection, type AiProvider } from "./ai";
 import { aplicar, invalidar, pendentes, rodarPendentes, traduzirTudo, type Kind as TKind } from "./traducao";
+import { fichasPendentes, llmsTxt, materiaMd } from "./llms";
 import { resumirETraduzir, resumosPendentes } from "./resumo";
 import { enviarSmtp, montarMensagem } from "./email";
 import { paginaComSeo, robots, sitemap } from "./seo";
@@ -2270,7 +2271,7 @@ export default {
   async scheduled(_e: ScheduledController, env: Env, ctx: ExecutionContext) {
     await bancoEmDia(env.DB);
     ctx.waitUntil(consultaPeriodica(env));
-    ctx.waitUntil(resumosPendentes(env, 5).then(() => rodarPendentes(env, 9)));
+    ctx.waitUntil(resumosPendentes(env, 5).then(() => fichasPendentes(env, 5)).then(() => rodarPendentes(env, 9)));
     // Lixeira guarda por 30 dias; tentativas de login/contato e sessões vencidas não precisam ficar.
     ctx.waitUntil(
       env.DB.batch([
@@ -2292,6 +2293,10 @@ async function rotear(req: Request, env: Env, ctx: ExecutionContext, url: URL): 
     const base = env.SITE_URL || url.origin;
     if (url.pathname === "/sitemap.xml") return sitemap(env, base);
     if (url.pathname === "/robots.txt") return robots(base, !!env.ESCONDER_DOS_BUSCADORES);
+    // Versões para as IAs (worker/llms.ts); somem junto com o site quando ele está escondido dos buscadores.
+    if (url.pathname === "/llms.txt" && !env.ESCONDER_DOS_BUSCADORES) return llmsTxt(env, base);
+    const md = url.pathname.match(/^\/materias\/([a-z0-9-]+)\.md$/);
+    if (md && !env.ESCONDER_DOS_BUSCADORES) return (await materiaMd(env, base, md[1]!)) ?? new Response("Não encontrada.", { status: 404 });
     // Endereço que mudou (página renomeada ou /artigos → /publicacoes): leva ao novo, no mesmo idioma.
     if (!url.pathname.startsWith("/assets/") && url.pathname !== "/") {
       const [, prefixo = "", resto] = url.pathname.replace(/\/+$/, "").match(/^(\/(?:en|it|es))?(\/.*)$/) ?? [];

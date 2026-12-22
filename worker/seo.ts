@@ -32,6 +32,10 @@ export type Meta = {
   publicado?: string | null;
   alterado?: string;
   autor?: string;
+  /** Imagem que o navegador deve buscar primeiro (a capa do destaque da página inicial). */
+  preload?: string | null;
+  /** Versão em Markdown para as IAs (worker/llms.ts). */
+  markdown?: string;
 };
 
 const json = (v: string | undefined) => {
@@ -60,7 +64,7 @@ export function separar(pathname: string): [Lang, string] {
   return [(m?.[1] as Lang) ?? "pt", resto];
 }
 
-async function site(db: D1Database, lang: Lang): Promise<Site> {
+export async function site(db: D1Database, lang: Lang): Promise<Site> {
   const r = await db.prepare("SELECT data FROM pages WHERE key = 'site'").first<{ data: string }>();
   const s = { k: "site", ...(json(r?.data) as unknown as Site) };
   const [t] = await aplicar(db, "page", lang, [s], (x) => x.k);
@@ -93,11 +97,18 @@ export async function metaDaRota(db: D1Database, base: string, lang: Lang, resto
       noindex: !!seo.noindex,
     });
 
-  if (resto === "/")
+  if (resto === "/") {
+    // A mesma matéria que a página inicial põe em destaque (a mais recente publicada).
+    const destaque = await db
+      .prepare("SELECT cover FROM posts WHERE published = 1 AND published_at <= ? ORDER BY published_at DESC LIMIT 1")
+      .bind(new Date().toISOString())
+      .first<{ cover: string | null }>();
     return m({
+      preload: destaque?.cover ?? null,
       title: s.tagline ? `${s.name} — ${s.tagline}` : s.name,
       jsonld: [{ "@type": "WebSite", name: s.name, url: base, inLanguage: LOCALE[lang], author: pessoa }, pessoa],
     });
+  }
 
   if (resto === "/busca") return m({ title: titulo(BUSCA[lang]), noindex: true });
   // Área do autor das chamadas (app/routes/conta.tsx): só em português.
@@ -134,6 +145,7 @@ export async function metaDaRota(db: D1Database, base: string, lang: Lang, resto
       description: resumir(desc),
       image: p.cover ?? null,
       type: "article",
+      markdown: lang === "pt" ? `/materias/${r.slug}.md` : undefined,
       publicado: p.published_at,
       alterado: p.updated_at,
       jsonld: [
@@ -204,6 +216,8 @@ export function tags(meta: Meta, base: string, lang: Lang, resto: string, site: 
     `<meta data-seo name="twitter:card" content="${img ? "summary_large_image" : "summary"}">`,
   ];
   if (img) t.push(`<meta data-seo property="og:image" content="${esc(img)}">`, `<meta data-seo name="twitter:image" content="${esc(img)}">`);
+  if (meta.preload) t.push(`<link data-seo rel="preload" as="image" fetchpriority="high" href="/api/media/${esc(meta.preload)}">`);
+  if (meta.markdown) t.push(`<link data-seo rel="alternate" type="text/markdown" href="${esc(base + meta.markdown)}">`);
   if (meta.publicado) t.push(`<meta data-seo property="article:published_time" content="${esc(meta.publicado)}">`);
   if (meta.alterado && meta.type === "article") t.push(`<meta data-seo property="article:modified_time" content="${esc(meta.alterado)}">`);
   if (meta.type === "article") t.push(`<meta data-seo property="article:author" content="${esc(meta.autor ?? "")}">`);
@@ -360,6 +374,6 @@ export async function sitemap(env: Env, base: string) {
 }
 
 export const robots = (base: string, escondido = false) =>
-  new Response(escondido ? "User-agent: *\nDisallow: /\n" : `User-agent: *\nAllow: /\nAllow: /api/media/\nDisallow: /admin\nDisallow: /api/\n\nSitemap: ${base}/sitemap.xml\n`, {
+  new Response(escondido ? "User-agent: *\nDisallow: /\n" : `User-agent: *\nAllow: /\nAllow: /api/media/\nDisallow: /admin\nDisallow: /api/\n\nSitemap: ${base}/sitemap.xml\n# Resumo do site para assistentes de IA: ${base}/llms.txt\n`, {
     headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "public, max-age=86400" },
   });
