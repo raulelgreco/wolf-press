@@ -5,7 +5,7 @@ import { DICT, langDoCaminho, LOCALE } from "../i18n";
 declare const __VERSAO__: { versao: string; data: string };
 
 const SEGUNDOS = 10;
-const MARCA = "wp-versao-atualizada";
+export const MARCA = "wp-versao-atualizada";
 
 /** Há versão nova se o /versao.json publicado tem marca diferente da deste build (no desenvolvimento não existe: nunca avisa). */
 export const versaoMudou = (local: string, publicada: unknown) =>
