@@ -110,3 +110,20 @@ describe("versão instalada", () => {
     if (name === "wolf-press") expect(VERSAO_INSTALADA).toBe(version);
   });
 });
+
+describe("package.json na atualização", () => {
+  const nucleo = JSON.stringify({ name: "wolf-press", version: "1.0.2", private: true, scripts: { build: "x" }, dependencies: { fflate: "^0.8.4", hono: "^4" } }, null, 2);
+  it("dependências e comandos do núcleo; nome e versão do site", async () => {
+    const { mesclarPackageJson } = await import("../worker/github");
+    const site = JSON.stringify({ name: "raul-site", version: "0.9.0", private: true, scripts: { build: "velho" }, dependencies: { fflate: "0.8.2", hono: "^4" } });
+    const m = JSON.parse(mesclarPackageJson(site, nucleo)!);
+    expect(m).toEqual({ name: "raul-site", version: "0.9.0", private: true, scripts: { build: "x" }, dependencies: { fflate: "^0.8.4", hono: "^4" } });
+    expect(Object.keys(m)[0]).toBe("name");
+  });
+  it("site com dependência própria: null (a atualização para em vez de quebrar a publicação)", async () => {
+    const { mesclarPackageJson } = await import("../worker/github");
+    const site = JSON.stringify({ name: "s", version: "1", dependencies: { fflate: "0.8.2", "lib-do-site": "1" } });
+    expect(mesclarPackageJson(site, nucleo)).toBeNull();
+    expect(mesclarPackageJson("não é json", nucleo)).toBeNull();
+  });
+});

@@ -55,6 +55,30 @@ export function planejarAtualizacao(o: { repo: Map<string, string>; novo: Record
   return plano;
 }
 
+/** Campos do package.json que são do site; o resto (dependências, comandos, ajustes) acompanha o núcleo. */
+const DO_SITE_NO_PACOTE = ["name", "version", "description"] as const;
+type Pacote = Record<string, unknown> & { dependencies?: Record<string, string>; devDependencies?: Record<string, string> };
+
+/**
+ * package.json do núcleo com nome, versão e descrição do site. Precisa andar junto com o pnpm-lock.yaml do núcleo:
+ * se os dois discordam, a Cloudflare recusa montar o site. null = o site tem dependência que o núcleo não conhece
+ * (aí não dá para trocar sem um pnpm install de verdade) ou o arquivo do site não é JSON.
+ */
+export function mesclarPackageJson(doSite: string, doNucleo: string): string | null {
+  let site: Pacote, nucleo: Pacote;
+  try {
+    site = JSON.parse(doSite) as Pacote;
+    nucleo = JSON.parse(doNucleo) as Pacote;
+  } catch {
+    return null;
+  }
+  for (const grupo of ["dependencies", "devDependencies"] as const)
+    for (const nome of Object.keys(site[grupo] ?? {})) if (!nucleo.dependencies?.[nome] && !nucleo.devDependencies?.[nome]) return null;
+  const saida: Pacote = { ...nucleo };
+  for (const campo of DO_SITE_NO_PACOTE) if (campo in site) saida[campo] = site[campo];
+  return JSON.stringify(saida, null, 2) + "\n";
+}
+
 /** Chamada à API do GitHub: (método, caminho, corpo) → JSON. Injetável nos testes. */
 export type ApiGitHub = (metodo: string, caminho: string, corpo?: unknown) => Promise<any>;
 
@@ -161,16 +185,33 @@ export async function atualizarPeloGitHub(o: { gh: ApiGitHub; repo: string; baix
   const lido = await lerRepositorio(o.gh, o.repo);
   const plano = planejarAtualizacao({ repo: lido.arvore, novo: pacote.arquivos, base });
   const mudar: Record<string, Uint8Array> = {};
-  if (plano.mudar.length) {
+  // package.json personalizado (nome e versão do site) com dependências novas no núcleo: mescla em vez de manter,
+  // senão ele desencontra do pnpm-lock.yaml novo e a publicação da Cloudflare falha.
+  const pj = "package.json";
+  const shaPj = lido.arvore.get(pj);
+  const mesclar = !!pacote.arquivos[pj] && !!shaPj && shaPj !== pacote.arquivos[pj] && plano.mantidos.includes(pj);
+  if (plano.mudar.length || mesclar) {
     const r = await o.baixar(`${VERSOES}/v${c.nova.versao}/${pacote.arquivo}`);
     const zip = new Uint8Array(await r.arrayBuffer());
     if (!r.ok || zip.byteLength !== pacote.tamanho || (await sha256(zip)) !== pacote.sha256) throw new Error("O pacote baixado não confere com a versão assinada");
-    const querer = new Set(plano.mudar);
+    const querer = new Set([...plano.mudar, ...(mesclar ? [pj] : [])]);
     const abertos = unzipSync(zip, { filter: (f) => querer.has(f.name) });
-    for (const caminho of plano.mudar) {
+    for (const caminho of querer) {
       const b = abertos[caminho];
       if (!b || (await blobSha(b)) !== pacote.arquivos[caminho]) throw new Error(`O arquivo ${caminho} do pacote não confere`);
       mudar[caminho] = b;
+    }
+    if (mesclar) {
+      const blob = await o.gh("GET", `/repos/${o.repo}/git/blobs/${shaPj}`);
+      const doSite = new TextDecoder().decode(Uint8Array.from(atob(String(blob.content).replace(/\s/g, "")), (ch) => ch.charCodeAt(0)));
+      const junto = mesclarPackageJson(doSite, new TextDecoder().decode(mudar[pj]!));
+      if (junto === null)
+        throw new Error("O package.json deste site tem dependências próprias que o Wolf Press não conhece. Atualize pelo Terminal (git merge do núcleo e pnpm install).");
+      if (junto === doSite) delete mudar[pj];
+      else {
+        mudar[pj] = new TextEncoder().encode(junto);
+        plano.mantidos.splice(plano.mantidos.indexOf(pj), 1);
+      }
     }
   }
   const g = await gravarNoGitHub(o.gh, o.repo, lido.commit, mudar, plano.apagar, `Wolf Press ${c.nova.versao}`);
